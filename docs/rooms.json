@@ -1,0 +1,47 @@
+[
+  {
+    "name": "Production office",
+    "x": 0,
+    "z": 0,
+    "color": "#24576a",
+    "items": [
+      {
+        "x": 3,
+        "z": -2,
+        "label": "The Regulars",
+        "url": "index.html",
+        "poster": "screenshots/street.jpg"
+      }
+    ]
+  },
+  {
+    "name": "Costume gallery",
+    "x": 0,
+    "z": -1,
+    "color": "#893b51",
+    "items": [
+      {
+        "label": "Costume gallery",
+        "url": "",
+        "x": 3,
+        "z": -3,
+        "poster": "screenshots/yaki.jpg"
+      }
+    ]
+  },
+  {
+    "name": "Rooftop studies",
+    "x": 0,
+    "z": -2,
+    "color": "#9b5933",
+    "items": [
+      {
+        "label": "Rooftop studies",
+        "url": "",
+        "x": 3,
+        "z": -3,
+        "poster": "screenshots/roof.jpg"
+      }
+    ]
+  }
+]

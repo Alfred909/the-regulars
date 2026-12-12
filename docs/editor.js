@@ -17,7 +17,7 @@ export function createEditor({ scene, solids, yardCrates, setCamera, play }) {
   output{max-height:190px;overflow:auto;color:#96ebce}strong{color:#ffbd70}
   </style><canvas></canvas><aside>
   <h2>Gai Fong · Studio</h2>
-  <select id="place"><option>Godown rooftops</option><option>Container yard</option><option>Gai Fong Street</option><option>Yee Kee</option></select>
+  <button id="rooms">Room studio ↗</button><select id="place"><option>Godown rooftops</option><option>Container yard</option><option>Gai Fong Street</option><option>Yee Kee</option></select>
   <button id="view">3D preview</button><button id="play">▶ Test at mark</button>
   <small>Right-drag to pan · Wheel to zoom<br>Click to mark a spawn or drag a prop.</small>
   <section><button id="move">Move</button><button id="area">Area</button><button id="draw">Sketch</button><button id="clear">Clear ink</button>
@@ -40,6 +40,7 @@ export function createEditor({ scene, solids, yardCrates, setCamera, play }) {
   <small id="saved"></small><button id="exit">Return to title</button>
   </aside>`;
   const el = (id) => root.getElementById(id);
+  el('rooms').onclick = () => window.open('rooms.html', '_blank', 'noopener');
   const canvas = root.querySelector('canvas');
   const ctx = canvas.getContext('2d');
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 600);

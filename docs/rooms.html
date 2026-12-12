@@ -1,0 +1,923 @@
+<!doctype html>
+<html lang="en" data-game>
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>Exhibit wing · Room studio</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #10211e;
+      color: #fff3d7;
+      font: 15px system-ui;
+    }
+    #world {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    header,
+    aside,
+    footer,
+    #open {
+      position: fixed;
+      background: #10211ef5;
+      padding: 12px;
+      border-radius: 10px;
+    }
+    header {
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    aside {
+      top: 85px;
+      left: 12px;
+      bottom: 12px;
+      width: min(330px, 92vw);
+      overflow: auto;
+      border-top: 4px solid #fbb966;
+    }
+    footer {
+      bottom: 12px;
+      right: 12px;
+      max-width: calc(100% - 24px);
+      font-size: 13px;
+      pointer-events: none;
+    }
+    button,
+    input,
+    select,
+    textarea,
+    a {
+      font: inherit;
+      color: inherit;
+      background: #25423c;
+      border: 1px solid #537268;
+      padding: 7px;
+      border-radius: 5px;
+      max-width: 100%;
+      margin: 2px;
+      text-decoration: none;
+    }
+    button,
+    a,
+    select {
+      cursor: pointer;
+    }
+    button:hover,
+    a:hover,
+    #open,
+    .on {
+      color: #122822;
+      background: #ffcd82;
+    }
+    button:disabled {
+      opacity: 0.5;
+    }
+    h2 {
+      font: 24px Georgia;
+      margin: 8px 0;
+    }
+    small,
+    output {
+      display: block;
+      color: #aedaca;
+      margin: 7px 0;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    #map {
+      width: 100%;
+      background: #152e29;
+      touch-action: none;
+    }
+    #open {
+      bottom: 75px;
+      left: 50%;
+      transform: translateX(-50%);
+    }
+    #name,
+    #label,
+    #url,
+    textarea {
+      width: 95%;
+    }
+    hr {
+      border: 0;
+      border-top: 1px solid #436059;
+    }
+    #notice {
+      color: #ffcd82;
+    }
+    body.editing footer {
+      max-width: calc(100% - 380px);
+    }
+    @media (max-width: 680px) {
+      header {
+        gap: 2px;
+        font-size: 12px;
+      }
+      aside {
+        top: 112px;
+      }
+      body.editing footer {
+        display: none;
+      }
+    }
+  </style>
+  <canvas id="world"></canvas>
+  <header>
+    <a id="home">← Return</a><strong id="title"></strong
+    ><button id="toggle">Edit rooms</button
+    ><button id="reset">Start over</button><span id="notice"></span>
+  </header>
+  <footer>
+    <div id="stats"></div>
+    WASD to walk · Drag to look · ↑ ↓ to walk · ← → to turn
+  </footer>
+  <button hidden id="open"></button>
+  <aside hidden>
+    <h2>Room studio</h2>
+    <select id="rooms"></select
+    ><input id="color" type="color" aria-label="Wall accent" />
+    <input id="name" aria-label="Room name" />
+    <small
+      >Add a 12 × 12 m room. Touching sides share a doorway. North is up.</small
+    >
+    <div id="directions"></div>
+    <button id="remove">Delete room</button><button id="undo">Undo</button>
+    <hr />
+    <button id="place" class="on">Exhibits</button
+    ><button id="draw">Sketch</button><button id="clear">Clear ink</button>
+    <canvas id="map" width="420" height="420"></canvas>
+    <small
+      >Click to add or select a display. Drag it to move. Keep door paths
+      clear.</small
+    >
+    <div id="props" hidden>
+      <input id="label" placeholder="Exhibit name" /><input
+        id="url"
+        placeholder="Program URL or relative path"
+      />
+      <label
+        >Image or self-contained GLB
+        <input
+          type="file"
+          id="asset"
+          accept=".glb,image/jpeg,image/png,image/webp"
+      /></label>
+      <button id="delete">Remove display</button>
+    </div>
+    <hr />
+    <details>
+      <summary>Discuss with local Ollama</summary>
+      <input id="model" placeholder="Installed model" />
+      <textarea
+        id="prompt"
+        placeholder="How could we improve this layout?"
+      ></textarea
+      ><button id="ask">Discuss plan</button>
+      <small>Sends room layout, sketch, labels and notes to localhost.</small
+      ><output id="reply"></output>
+    </details>
+    <button id="export">Export rooms.json</button>
+    <label>Import plan<input id="import" type="file" accept=".json" /></label>
+    <small id="saved"></small>
+  </aside>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as T from "three";
+    import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+    const $ = (id) => document.getElementById(id);
+    const regulars = document.documentElement.hasAttribute("data-game");
+    $("home").href = regulars ? "index.html" : "museum.html";
+    const key = "studio-v1:" + location.pathname;
+    const directions = [
+      ["North", 0, -1],
+      ["East", 1, 0],
+      ["South", 0, 1],
+      ["West", -1, 0],
+    ];
+    const notice = (message) => ($("notice").textContent = message);
+    const validPosition = (x, z) =>
+      Number.isFinite(x) &&
+      Number.isFinite(z) &&
+      Math.max(Math.abs(x), Math.abs(z)) <= 5 &&
+      Math.min(Math.abs(x), Math.abs(z)) >= 1.6;
+    function destination(url) {
+      const target = new URL(url, location.href);
+      if (!["https:", "http:"].includes(target.protocol))
+        throw Error("Use a web URL");
+      return target.href;
+    }
+    function connected(plan) {
+      const seen = new Set([plan[0]]);
+      for (const a of seen)
+        for (const b of plan)
+          if (Math.abs(a.x - b.x) + Math.abs(a.z - b.z) === 1) seen.add(b);
+      return seen.size === plan.length;
+    }
+    function validate(plan) {
+      if (!Array.isArray(plan) || !plan.length || plan.length > 200)
+        throw Error("Choose a plan with 1–200 rooms");
+      const cells = new Set();
+      for (const r of plan) {
+        const cell = r.x + "," + r.z;
+        if (
+          ![r.x, r.z].every((v) => Number.isInteger(v) && Math.abs(v) < 500) ||
+          cells.has(cell) ||
+          typeof r.name !== "string" ||
+          !/^#[0-9a-f]{6}$/i.test(r.color) ||
+          !Array.isArray(r.items)
+        )
+          throw Error("Invalid room");
+        cells.add(cell);
+        for (const p of r.items) {
+          if (
+            !validPosition(p.x, p.z) ||
+            typeof p.label !== "string" ||
+            typeof p.url !== "string"
+          )
+            throw Error("Invalid display");
+          if (p.url) destination(p.url);
+          if (p.poster) destination(p.poster);
+          if (
+            p.asset &&
+            !/^data:(image\/(png|jpeg|webp)|model\/gltf-binary);base64,/.test(
+              p.asset,
+            )
+          )
+            throw Error("Unsupported asset");
+        }
+        if (
+          r.ink &&
+          !r.ink.every((line) =>
+            line.every(
+              (point) => point.length === 2 && point.every(Number.isFinite),
+            ),
+          )
+        )
+          throw Error("Invalid sketch");
+        if (r.notes && typeof r.notes !== "string")
+          throw Error("Invalid notes");
+      }
+      if (!connected(plan)) throw Error("Keep every room connected");
+      return plan;
+    }
+    let plan;
+    try {
+      plan = validate(JSON.parse(localStorage.getItem(key)));
+    } catch {
+      try {
+        plan = validate(await (await fetch("rooms.json")).json());
+      } catch (e) {
+        notice("Could not load rooms.json");
+        throw e;
+      }
+    }
+    const renderer = new T.WebGLRenderer({
+      canvas: $("world"),
+      antialias: true,
+    });
+    const scene = new T.Scene(),
+      camera = new T.PerspectiveCamera(72, 1, 0.04, 60);
+    scene.background = new T.Color(0xd3e0d9);
+    scene.add(new T.HemisphereLight(0xfff5dd, 0xa8b7be, 2));
+    const sun = new T.DirectionalLight(0xffedd8, 1.5);
+    sun.position.set(4, 9, 3);
+    scene.add(sun);
+    function resize() {
+      renderer.setSize(innerWidth, innerHeight, false);
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+    }
+    onresize = resize;
+    resize();
+    const live = new Map(),
+      keys = new Set(),
+      undo = [];
+    let current = plan[0],
+      editing = false,
+      selected = null,
+      sketch = false,
+      yaw = 0,
+      pitch = 0,
+      drag = null;
+    const find = (x, z) => plan.find((r) => r.x === x && r.z === z);
+    function dispose(group) {
+      group.removeFromParent();
+      const resources = new Set();
+      group.traverse((o) => {
+        if (o.geometry) resources.add(o.geometry);
+        if (o.skeleton) resources.add(o.skeleton);
+        for (const m of [o.material].flat().filter(Boolean)) {
+          resources.add(m);
+          for (const value of Object.values(m))
+            if (value?.isTexture) resources.add(value);
+        }
+      });
+      for (const resource of resources) {
+        resource.source?.data?.close?.();
+        resource.dispose();
+      }
+    }
+    function sign(group, text, x, y, z, angle, width) {
+      const c = document.createElement("canvas");
+      c.width = 768;
+      c.height = 128;
+      const g = c.getContext("2d");
+      g.fillStyle = "#132f2a";
+      g.fillRect(0, 0, 768, 128);
+      g.fillStyle = "#ffdd98";
+      g.font = "bold 55px sans-serif";
+      g.textAlign = "center";
+      g.fillText(text, 384, 84, 730);
+      const map = new T.CanvasTexture(c);
+      map.colorSpace = T.SRGBColorSpace;
+      const mesh = new T.Mesh(
+        new T.PlaneGeometry(width, width / 6),
+        new T.MeshBasicMaterial({ map }),
+      );
+      mesh.position.set(x, y, z);
+      mesh.rotation.y = angle;
+      group.add(mesh);
+    }
+    async function asset(p, group) {
+      try {
+        let object;
+        if (!p.asset || p.asset.startsWith("data:image")) {
+          const map = await new T.TextureLoader().loadAsync(p.asset || p.poster);
+          map.colorSpace = T.SRGBColorSpace;
+          object = new T.Mesh(
+            new T.PlaneGeometry(
+              1.5,
+              (1.5 * map.image.height) / map.image.width,
+            ),
+            new T.MeshBasicMaterial({ map, side: T.DoubleSide }),
+          );
+        } else {
+          const manager = new T.LoadingManager();
+          manager.setURLModifier((url) => {
+            if (!/^(blob:|data:)/.test(url))
+              throw Error("Embed all GLB resources");
+            return url;
+          });
+          object = (await new GLTFLoader(manager).loadAsync(p.asset)).scene;
+        }
+        if (!group.parent) {
+          dispose(object);
+          return;
+        }
+        const bounds = new T.Box3().setFromObject(object),
+          size = bounds.getSize(new T.Vector3());
+        const scale = 1.6 / Math.max(0.001, size.x, size.y, size.z);
+        const pivot = new T.Group();
+        pivot.add(object);
+        object.position.sub(bounds.getCenter(new T.Vector3()));
+        pivot.scale.setScalar(scale);
+        pivot.position.set(p.x, 1.9, p.z);
+        pivot.rotation.y = Math.atan2(-p.x, -p.z);
+        group.add(pivot);
+      } catch {
+        if (group.parent) notice("Could not load " + p.label);
+      }
+    }
+    function build(r) {
+      const group = new T.Group();
+      group.position.set(12 * r.x, 0, 12 * r.z);
+      scene.add(group);
+      live.set(r, group);
+      function box(x, y, z, w, h, d, color) {
+        const mesh = new T.Mesh(
+          new T.BoxGeometry(w, h, d),
+          new T.MeshStandardMaterial({ color }),
+        );
+        mesh.position.set(x, y, z);
+        group.add(mesh);
+        return mesh;
+      }
+      box(0, -0.06, 0, 12, 0.12, 12, 0xc9bfa8);
+      box(0, 4.1, 0, 12, 0.2, 12, 0xeae3cc);
+      for (const side of [-1, 1]) {
+        box(side * 2, 3.98, 0, 0.15, 0.04, 10, 0xffffff);
+        box(side * 1.25, 0.004, 0, 0.05, 0.008, 12, r.color);
+        box(0, 0.004, side * 1.25, 12, 0.008, 0.05, r.color);
+      }
+      directions.forEach(([name, x, z], i) => {
+        const next = find(r.x + x, r.z + z);
+        function wall(offset, length, y, h, color) {
+          box(
+            5.96 * x + offset * z,
+            y,
+            5.96 * z + offset * x,
+            x ? 0.08 : length,
+            h,
+            z ? 0.08 : length,
+            color,
+          );
+        }
+        if (next) {
+          for (const side of [-1, 1]) wall(side * 3.6, 4.8, 2, 4, 0xeee6d6);
+          wall(0, 2.4, 3.4, 1.2, r.color);
+        } else wall(0, 12, 2, 4, 0xeee6d6);
+        wall(0, 12, 3.76, 0.4, r.color);
+        sign(
+          group,
+          next?.name ?? r.name,
+          5.87 * x,
+          3.25,
+          5.87 * z,
+          (-i * Math.PI) / 2,
+          3.1,
+        );
+      });
+      for (const p of r.items) {
+        box(p.x, 0.48, p.z, 1.45, 0.96, 1.45, r.color);
+        box(p.x, 1, p.z, 1.54, 0.08, 1.54, 0x232d28);
+        if (p.asset || p.poster) asset(p, group);
+        else {
+          const sculpture = box(p.x, 1.82, p.z, 1, 1, 1, r.color);
+          sculpture.rotation.set(0.45, 0.65, 0.45);
+        }
+        sign(group, p.label, p.x, 2.94, p.z, Math.atan2(-p.x, -p.z), 2.6);
+      }
+    }
+    function sync(rebuild = false) {
+      const nearby = plan.filter(
+        (r) => Math.abs(r.x - current.x) + Math.abs(r.z - current.z) <= 1,
+      );
+      for (const [r, group] of live)
+        if (rebuild || !nearby.includes(r)) {
+          dispose(group);
+          live.delete(r);
+        }
+      for (const r of nearby) if (!live.has(r)) build(r);
+      $("title").textContent = current.name;
+    }
+    function checkpoint() {
+      try {
+        sessionStorage.setItem(
+          key,
+          JSON.stringify([camera.position.x, camera.position.z, yaw, pitch]),
+        );
+      } catch {}
+    }
+    function enter(r) {
+      current = r;
+      camera.position.set(12 * r.x, 1.65, 12 * r.z);
+      yaw = pitch = 0;
+      selected = null;
+      sync();
+      checkpoint();
+    }
+    camera.position.set(12 * current.x, 1.65, 12 * current.z);
+    sync();
+    function allowed(x, z) {
+      const r = find(Math.round(x / 12), Math.round(z / 12));
+      if (!r) return;
+      const a = x - 12 * r.x,
+        b = z - 12 * r.z;
+      if (
+        Math.abs(a) > 5.65 &&
+        (Math.abs(b) > 0.9 || !find(r.x + Math.sign(a), r.z))
+      )
+        return;
+      if (
+        Math.abs(b) > 5.65 &&
+        (Math.abs(a) > 0.9 || !find(r.x, r.z + Math.sign(b)))
+      )
+        return;
+      if (
+        r.items.some(
+          (p) => Math.abs(p.x - a) < 1.04 && Math.abs(p.z - b) < 1.04,
+        )
+      )
+        return;
+      return r;
+    }
+    try {
+      const [x, z, angle, tilt] = JSON.parse(sessionStorage.getItem(key));
+      const r = allowed(x, z);
+      if (r) {
+        current = r;
+        camera.position.set(x, 1.65, z);
+        yaw = angle;
+        pitch = tilt;
+        sync();
+      }
+    } catch {}
+    addEventListener("pagehide", checkpoint);
+    $("reset").onclick = () => {
+      enter(plan[0]);
+      controls();
+    };
+    function move(dx, dz) {
+      const pos = camera.position;
+      for (const [axis, step] of [
+        ["x", dx],
+        ["z", dz],
+      ]) {
+        const r = allowed(
+          pos.x + (axis === "x" ? step : 0),
+          pos.z + (axis === "z" ? step : 0),
+        );
+        if (r) {
+          pos[axis] += step;
+          if (r !== current) {
+            current = r;
+            sync();
+            checkpoint();
+          }
+        }
+      }
+    }
+    onkeydown = (e) => {
+      if (editing || e.target.matches("input,textarea,select")) return;
+      keys.add(e.code);
+      if (e.code === "KeyE" && !$("open").hidden) $("open").click();
+    };
+    onkeyup = (e) => keys.delete(e.code);
+    onblur = () => keys.clear();
+    const view = $("world");
+    view.onpointerdown = (e) => view.setPointerCapture(e.pointerId);
+    view.onpointermove = (e) => {
+      if (!view.hasPointerCapture(e.pointerId)) return;
+      yaw -= e.movementX * 0.005;
+      pitch = T.MathUtils.clamp(pitch - e.movementY * 0.005, -1.25, 1.25);
+    };
+    let last = 0;
+    function frame(now) {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const down = (key) => Number(keys.has(key));
+      yaw += (down("ArrowLeft") - down("ArrowRight")) * dt * 2;
+      const f =
+        Number(keys.has("KeyW") || keys.has("ArrowUp")) -
+        Number(keys.has("KeyS") || keys.has("ArrowDown"));
+      const s = down("KeyD") - down("KeyA"),
+        speed = (4 * dt) / Math.max(1, Math.hypot(f, s));
+      if (f || s)
+        move(
+          (s * Math.cos(yaw) - f * Math.sin(yaw)) * speed,
+          (-f * Math.cos(yaw) - s * Math.sin(yaw)) * speed,
+        );
+      camera.rotation.set(pitch, yaw, 0, "YXZ");
+      const item = current.items.find(
+        (p) =>
+          p.url &&
+          Math.hypot(
+            camera.position.x - current.x * 12 - p.x,
+            camera.position.z - current.z * 12 - p.z,
+          ) < 2.6,
+      );
+      $("open").hidden = editing || !item;
+      if (item) {
+        $("open").textContent = "E · Open " + item.label;
+        $("open").onclick = () => {
+          checkpoint();
+          window.open(destination(item.url), "_blank", "noopener");
+        };
+      }
+      renderer.render(scene, camera);
+      const info = renderer.info;
+      $("stats").textContent =
+        live.size +
+        " / " +
+        plan.length +
+        " rooms loaded · " +
+        info.memory.geometries +
+        " geometries · " +
+        info.memory.textures +
+        " textures · " +
+        info.render.calls +
+        " draws" +
+        (performance.memory
+          ? " · " +
+            Math.round(performance.memory.usedJSHeapSize / 1048576) +
+            " MB JS heap"
+          : "");
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    const map = $("map"),
+      ctx = map.getContext("2d");
+    function paint() {
+      ctx.clearRect(0, 0, 420, 420);
+      ctx.strokeStyle = "#38574f";
+      for (let n = 0; n <= 420; n += 35) {
+        ctx.strokeRect(n, 0, 1, 420);
+        ctx.strokeRect(0, n, 420, 1);
+      }
+      for (const [, x, z] of directions) {
+        if (find(current.x + x, current.z + z)) {
+          ctx.fillStyle = "#ffcd82";
+          ctx.fillRect(
+            210 + x * 205 - (x ? 5 : 42),
+            210 + z * 205 - (z ? 5 : 42),
+            x ? 10 : 84,
+            z ? 10 : 84,
+          );
+        }
+      }
+      ctx.fillStyle = "#d7fff0";
+      ctx.font = "16px system-ui";
+      ctx.fillText("↑ N", 198, 203);
+      for (const p of current.items) {
+        ctx.fillStyle = p === selected ? "#ffbc72" : "#7cdcc1";
+        ctx.fillRect(185 + p.x * 35, 185 + p.z * 35, 50, 50);
+        ctx.fillStyle = "#172b29";
+        ctx.fillText(p.label, 188 + p.x * 35, 215 + p.z * 35, 44);
+      }
+      ctx.strokeStyle = "#ff9576";
+      ctx.lineWidth = 3;
+      for (const line of current.ink ?? []) {
+        ctx.beginPath();
+        for (const [x, z] of line) ctx.lineTo(210 + x * 35, 210 + z * 35);
+        ctx.stroke();
+      }
+      ctx.lineWidth = 1;
+    }
+    function controls() {
+      $("rooms").replaceChildren(
+        ...plan.map(
+          (r, i) =>
+            new Option(
+              r.name + " (" + r.x + ", " + r.z + ")",
+              i,
+              false,
+              r === current,
+            ),
+        ),
+      );
+      $("name").value = current.name;
+      $("color").value = current.color;
+      $("props").hidden = !selected;
+      $("label").value = selected?.label ?? "";
+      $("url").value = selected?.url ?? "";
+      $("undo").disabled = !undo.length;
+      $("remove").disabled = plan.length === 1;
+      $("reply").textContent = current.notes ?? "";
+      $("directions").replaceChildren();
+      for (const [name, x, z] of directions) {
+        const target = find(current.x + x, current.z + z);
+        const button = document.createElement("button");
+        button.textContent = (target ? "Go " : "+ ") + name;
+        button.onclick = () => {
+          if (target) {
+            enter(target);
+            controls();
+            return;
+          }
+          if (plan.length >= 200) return notice("Room limit reached");
+          remember();
+          const room = {
+            name: "Gallery " + (plan.length + 1),
+            x: current.x + x,
+            z: current.z + z,
+            color: current.color,
+            items: [],
+          };
+          plan.push(room);
+          enter(room);
+          save();
+        };
+        $("directions").append(button);
+      }
+      paint();
+    }
+    function remember() {
+      undo.push({ plan: structuredClone(plan), index: plan.indexOf(current) });
+      if (undo.length > 12) undo.shift();
+    }
+    function save() {
+      try {
+        localStorage.setItem(key, JSON.stringify(plan));
+        $("saved").textContent =
+          "Draft saved here. Export rooms.json to publish with the site.";
+      } catch {
+        $("saved").textContent = "Storage full. Export before leaving.";
+      }
+      sync(true);
+      controls();
+    }
+    $("toggle").onclick = () => {
+      editing = !editing;
+      keys.clear();
+      document.body.classList.toggle("editing", editing);
+      document.querySelector("aside").hidden = !editing;
+      $("toggle").textContent = editing ? "Walk wing" : "Edit rooms";
+      if (editing) controls();
+      else enter(current);
+    };
+    $("rooms").onchange = (e) => {
+      enter(plan[+e.target.value]);
+      controls();
+    };
+    $("remove").onclick = () => {
+      const rest = plan.filter((r) => r !== current);
+      if (!rest.length || !connected(rest))
+        return notice("This room connects other galleries");
+      remember();
+      plan = rest;
+      enter(plan[0]);
+      save();
+    };
+    $("undo").onclick = () => {
+      const previous = undo.pop();
+      plan = previous.plan;
+      enter(plan[previous.index]);
+      save();
+    };
+    for (const field of ["name", "color", "label", "url"]) {
+      $(field).onchange = (e) => {
+        const target = ["name", "color"].includes(field) ? current : selected;
+        const value = e.target.value.trim();
+        try {
+          if (field === "url" && value) destination(value);
+        } catch (error) {
+          notice(error.message);
+          controls();
+          return;
+        }
+        remember();
+        target[field] = value || (field === "url" ? "" : "Untitled");
+        save();
+      };
+    }
+    $("delete").onclick = () => {
+      remember();
+      current.items.splice(current.items.indexOf(selected), 1);
+      selected = null;
+      save();
+    };
+    $("clear").onclick = () => {
+      remember();
+      current.ink = [];
+      save();
+    };
+    for (const mode of ["place", "draw"])
+      $(mode).onclick = () => {
+        sketch = mode === "draw";
+        $("draw").classList.toggle("on", sketch);
+        $("place").classList.toggle("on", !sketch);
+      };
+    function point(e) {
+      const rect = map.getBoundingClientRect();
+      return [e.clientX - rect.left, e.clientY - rect.top].map(
+        (n) => Math.round(((n / rect.width) * 12 - 6) * 4) / 4,
+      );
+    }
+    map.onpointerdown = (e) => {
+      const [x, z] = point(e);
+      if (drag) return;
+      if (!sketch && !validPosition(x, z))
+        return notice("Place exhibits off the central aisles");
+      notice("");
+      remember();
+      map.setPointerCapture(e.pointerId);
+      if (sketch) {
+        drag = [];
+        (current.ink ??= []).push(drag);
+        drag.push([x, z]);
+      } else {
+        selected = current.items.find(
+          (p) => Math.max(Math.abs(p.x - x), Math.abs(p.z - z)) < 0.8,
+        );
+        if (!selected) {
+          selected = { x, z, label: "Display", url: "" };
+          current.items.push(selected);
+        }
+        drag = selected;
+      }
+      paint();
+    };
+    map.onpointermove = (e) => {
+      if (!drag) return;
+      const [x, z] = point(e);
+      if (Array.isArray(drag)) drag.push([x, z]);
+      else if (validPosition(x, z)) Object.assign(drag, { x, z });
+      paint();
+    };
+    map.onlostpointercapture = () => {
+      if (drag) {
+        drag = null;
+        save();
+      }
+    };
+    $("asset").onchange = async (e) => {
+      const file = e.target.files[0],
+        item = selected;
+      if (!file) return;
+      e.target.value = "";
+      try {
+        const type = file.name.toLowerCase().endsWith(".glb")
+          ? "model/gltf-binary"
+          : file.type;
+        if (
+          ![
+            "model/gltf-binary",
+            "image/png",
+            "image/jpeg",
+            "image/webp",
+          ].includes(type)
+        )
+          throw Error("Choose GLB, PNG, JPEG or WebP");
+        const data = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(file.slice(0, file.size, type));
+        });
+        if (!current.items.includes(item)) return;
+        remember();
+        delete item.poster;
+        item.asset = data;
+        save();
+      } catch (error) {
+        notice(error.message);
+      }
+    };
+    $("export").onclick = () => {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(
+        new Blob([JSON.stringify(plan, (field,value) =>
+          (field === "poster" || field === "url") && value ? destination(value) : value)], { type: "application/json" }),
+      );
+      link.download = "rooms.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+    };
+    $("import").onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      e.target.value = "";
+      try {
+        const next = validate(JSON.parse(await file.text()));
+        remember();
+        plan = next;
+        enter(plan[0]);
+        save();
+      } catch (error) {
+        notice(error.message);
+      }
+    };
+    $("ask").onclick = async () => {
+      const room = current,
+        prompt = $("prompt").value;
+      $("ask").disabled = true;
+      try {
+        const context = JSON.stringify({
+          ...room,
+          items: room.items.map(({ x, z, label }) => ({ x, z, label })),
+          doors: directions
+            .filter(([, x, z]) => find(room.x + x, room.z + z))
+            .map(([name]) => name),
+        });
+        const response = await fetch("http://127.0.0.1:11434/api/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: $("model").value,
+            stream: false,
+            prompt:
+              "Discuss this 12m gallery, origin center, north negative Z. " +
+              context +
+              " " +
+              prompt,
+          }),
+          signal: AbortSignal.timeout(90000),
+        });
+        const result = await response.json();
+        if (!result.response) throw Error(result.error || "No response");
+        if (plan.includes(room)) {
+          remember();
+          room.notes =
+            (room.notes ?? "") + "\n" + prompt + "\n" + result.response;
+          save();
+        }
+      } catch (error) {
+        notice("Ollama · " + error.message);
+      } finally {
+        $("ask").disabled = false;
+      }
+    };
+  </script>
+</html>
