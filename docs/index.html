@@ -262,6 +262,7 @@ void main(){ gl_FragColor = vec4(col, 1.0);
 }
 
 // ---------------------------------------------------------------- world data
+const yardCrates = [];
 const solids = [];      // {minX,maxX,minZ,maxZ,h}
 const spots = { stall: [], shop: [], table: [], bench: [], corner: [], door: [] };
 const yardPts = [];
@@ -449,7 +450,7 @@ function buildWorld() {
   cont(-18, -38, true, '#a8452f', true); cont(-20, -45, true, '#2f7f86'); cont(-24, -55.5, false, '#5f8a33');
   cont(30, -40, false, '#c69a3e', true); cont(37.5, -54, true, '#6d5a8f'); cont(3, -36, true, '#2f7f86');
   const crateMat = toon({ color: 0xa47a45 });
-  for (const [x, z] of [[-6, -44], [-4.6, -44], [-5.3, -42.6], [18, -35], [19.4, -35], [22, -46], [-12, -50], [8, -44]]) solidBox(x - 0.6, x + 0.6, z - 0.6, z + 0.6, 1.2, crateMat, 0.04);
+  for (const [x, z] of [[-6, -44], [-4.6, -44], [-5.3, -42.6], [18, -35], [19.4, -35], [22, -46], [-12, -50], [8, -44]]) yardCrates.push({x,z,mesh:solidBox(x - 0.6, x + 0.6, z - 0.6, z + 0.6, 1.2, crateMat, 0.04),solid:solids.at(-1)});
   for (const [x, z] of [[-12, -42], [6, -40], [22, -38], [-21, -50], [12, -46], [33, -48], [-10, -56], [38, -58], [-14, -58]]) yardPts.push(new V3(x, 0, z));
   buildCompound();
   // yard sodium lights
@@ -1742,9 +1743,14 @@ addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseDow
 
 // ---------------------------------------------------------------- main loop
 let last = performance.now();
+let editorCamera;
 function frame(now) {
   requestAnimationFrame(frame);
   let dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (editorCamera) {
+    renderer.render(scene, editorCamera);
+    return;
+  }
   if (mode === 'playing' && G && !G.over) {
     if (G.bt) { G.btMeter -= dt * 22; if (G.btMeter <= 0) { G.btMeter = 0; G.bt = false; document.body.classList.remove('bt'); } } else G.btMeter = Math.min(100, G.btMeter + dt * 7);
     const dtw = dt * (G.bt ? 0.22 : 1), dtp = dt * (G.bt ? 0.6 : 1);
@@ -1790,6 +1796,26 @@ async function boot() {
   } catch (e) { note.textContent = 'A character model failed to load (' + (e && e.message ? e.message : e) + '). Reload the page to try again.'; return; }
   newRun();
   const btn = $('#btnStart'); btn.disabled = false; btn.textContent = 'Enter Gai Fong Street';
+  const edit = document.createElement('button');
+  edit.className = 'go';
+  edit.textContent = 'Level editor';
+  btn.after(edit);
+  let studio;
+  edit.onclick = async () => {
+    try {
+      const { createEditor } = await import('./editor.js');
+      studio ??= createEditor({scene, solids, yardCrates, setCamera: c => editorCamera = c,
+        play(point) {
+          nodes.length = 0;
+          buildNav();
+          newRun();
+          player.pos.set(point.x, point.y, point.z);
+          btn.click();
+        }});
+      studio.open();
+    } catch (error) { note.textContent = error.message; }
+  };
+  if (sessionStorage.getItem("regulars.studio.v1") === "return") { sessionStorage.removeItem("regulars.studio.v1"); edit.click(); }
   note.textContent = matchMedia('(pointer: coarse)').matches ? 'This prototype needs a keyboard and mouse.' : 'Click in the street to lock the mouse. Esc pauses.';
 }
 boot();
