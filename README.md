@@ -30,6 +30,8 @@ Needs a keyboard and mouse. Click in the street to lock the mouse.
 | G | Drop weapon (lighter, more stunts) |
 | M | Mute |
 | Esc | Pause |
+| F2 | Build mode: walk the level and move things around |
+| F3 | Map editor: top, front and side views |
 
 ## The street
 
@@ -59,13 +61,37 @@ Yaki drops his rifle when he goes down. Hold right mouse to scope in. There's al
 
 ![Scoped in](docs/screenshots/scope.jpg)
 
+## Build your own levels
+
+The level editors are part of the game, so anything you build is walkable and playable straight away. Your work saves in your browser as you go.
+
+**Build mode (F2, or Build mode on the title screen).** Fly around the real level with the real characters standing in place. Point at anything and click to pick it up, click again to put it down. Tab opens the list of things you can place (people, keys and locked doors, weapons, signs, shopfronts, street props, buildings, the three godowns) and a level check that says what won't appear and why. Enter plays the level; F2 brings you back.
+
+| Key | Build mode |
+| --- | --- |
+| Click | Pick up / put down |
+| W A S D, Space, C, Shift | Fly, up, down, fast |
+| , . | Turn |
+| PgUp PgDn (or R F) | Raise / lower |
+| [ ] | Change the look (shop, sign, colour) |
+| - = (Shift: height) | Resize |
+| Ctrl D / Del | Copy / remove |
+| T | Edit a guard's patrol route |
+| Ctrl Z / Ctrl Y | Undo / redo |
+| Ctrl S | Save |
+| Enter | Play the level |
+
+**Map editor (F3).** Hammer-style views: 3D, top, front and side, or one big top view (V). Drag to move, drag the white squares to resize (Shift for fine steps), box-select and Ctrl C / Ctrl V to copy whole blocks, and add new ground to make the level bigger: the playable area, skyline and minimap grow to fit.
+
+**How things connect.** Ma, Wa and Big Ma only appear if Yaki is in the level. Yaki needs sniper perches at his height. The Chef needs a kitchen (the noodle stall or a kitchen spot) within 10 m. Regulars and Mr. Nestor need places to go and a door home. There must be more regulars than hitmen. A key opens every locked door with the same key name.
+
 ## Update the existing GitHub website
 
 Your permanent local folder is C:\Users\keith\OneDrive\Documents\ChatGPT\The_Regulars. It is connected to https://github.com/Alfred909/the-regulars.git.
 
 1. Open GitHub Desktop and select this repository. Use Repository → Show in Explorer to confirm the folder.
 2. Fetch origin, then Pull origin if offered, before editing.
-3. Edit `docs/index.html` for the game; put model changes in `docs/models/`. Save your files.
+3. Edit `docs/index.html` for the game; put model changes in `docs/models/`. Save your files. Only the `docs` folder is published: a file in the top folder (such as a stray `index.html`) never reaches the website.
 4. Review Changes, enter a summary, and Commit to main.
 5. Push origin. GitHub Pages automatically publishes main /docs.
 6. Check the repository Actions tab for a successful deployment, then refresh the live game.
@@ -74,7 +100,7 @@ Do not create a new repository or another main folder. The existing nested `main
 
 ## What's in here
 
-- `docs/index.html`: the whole game (Three.js, loaded from a CDN)
+- `docs/index.html`: the whole game, build mode and map editor included (Three.js, loaded from a CDN)
 - `docs/models/`: the rigged, animated characters (Guard, Glasses, Mr. Nestor, Chef, Ma, Big Ma, Wa, Yaki), stored as glTF JSON
 - `docs/screenshots/`: images for this page and for the projects website
 

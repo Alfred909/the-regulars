@@ -1,0 +1,958 @@
+<title>Regulars Map Editor</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: a 1998 level-editor workshop. Menu + toolbar on top, tool palette left, four viewports centre, properties/textures right, status bar bottom. */
+:root{
+  color-scheme:dark;
+  --chrome:#34333a; --chrome-hi:#4a4852; --chrome-lo:#1f1e24; --panel:#2a2930; --field:#16151a;
+  --text:#d9d6cf; --dim:#8e8a95; --accent:#ffb43c; --sel:#ff3b30; --ok:#5fd38a;
+  --vp:#000; --grid:#232227; --grid-hi:#36343c;
+  --ui:Tahoma,Verdana,"Segoe UI",sans-serif; --mono:"JetBrains Mono",Consolas,monospace; --brand:"Bungee",Impact,sans-serif;
+}
+html,body{height:100%}
+[hidden]{display:none!important}
+body{background:var(--chrome);color:var(--text);font:12px/1.35 var(--ui);overflow:hidden;padding-left:max(0px,env(safe-area-inset-left,0px));padding-right:max(0px,env(safe-area-inset-right,0px));user-select:none}
+button,select,input{font:inherit;color:inherit}
+#app{display:grid;grid-template-rows:auto auto 1fr auto;grid-template-columns:44px 1fr 268px;height:100%;min-height:0}
+/* bevelled chrome */
+.bev{background:var(--chrome);box-shadow:inset 1px 1px 0 var(--chrome-hi),inset -1px -1px 0 var(--chrome-lo)}
+.sunk{background:var(--field);box-shadow:inset 1px 1px 0 var(--chrome-lo),inset -1px -1px 0 var(--chrome-hi)}
+#menubar{grid-column:1/-1;display:flex;align-items:center;gap:2px;padding:2px 6px;border-bottom:1px solid var(--chrome-lo)}
+#menubar .brand{font:13px var(--brand);color:var(--accent);letter-spacing:.04em;margin-right:12px}
+.menu{position:relative}
+.menu>button{background:none;border:0;padding:3px 9px;cursor:default}
+.menu>button:hover,.menu.open>button{background:var(--chrome-hi)}
+.drop{position:absolute;top:100%;left:0;z-index:50;min-width:250px;padding:3px;display:none}
+.menu.open .drop{display:block}
+.drop button{display:flex;justify-content:space-between;gap:20px;width:100%;text-align:left;background:none;border:0;padding:4px 10px;cursor:default}
+.drop button:hover{background:#3d5d8a}
+.drop button span{color:var(--dim)}
+.drop hr{border:0;border-top:1px solid var(--chrome-lo);border-bottom:1px solid var(--chrome-hi);margin:3px 2px}
+#toolbar{grid-column:1/-1;display:flex;align-items:center;gap:6px;padding:4px 8px;border-bottom:1px solid var(--chrome-lo);flex-wrap:wrap}
+.tb{display:flex;align-items:center;gap:4px;padding-right:8px;border-right:1px solid var(--chrome-lo);box-shadow:1px 0 0 var(--chrome-hi)}
+.btn{background:var(--chrome);border:0;padding:3px 8px;box-shadow:inset 1px 1px 0 var(--chrome-hi),inset -1px -1px 0 var(--chrome-lo);cursor:default;min-height:22px}
+.btn:active,.btn.on{box-shadow:inset 1px 1px 0 var(--chrome-lo),inset -1px -1px 0 var(--chrome-hi);background:#29282e}
+.btn:focus-visible,.tool:focus-visible,select:focus-visible,input:focus-visible{outline:1px dotted var(--accent);outline-offset:1px}
+.btn.run{color:#111;background:var(--accent);font-weight:bold}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+#curtex{width:22px;height:22px;image-rendering:pixelated;box-shadow:inset 0 0 0 1px #000}
+select{background:var(--field);border:1px solid var(--chrome-lo);padding:2px 4px}
+#palette{grid-row:3;display:flex;flex-direction:column;gap:3px;padding:6px 4px;border-right:1px solid var(--chrome-lo)}
+.tool{width:34px;height:34px;display:grid;place-items:center;background:var(--chrome);border:0;box-shadow:inset 1px 1px 0 var(--chrome-hi),inset -1px -1px 0 var(--chrome-lo)}
+.tool.on{background:#22212a;box-shadow:inset 1px 1px 0 var(--chrome-lo),inset -1px -1px 0 var(--chrome-hi)}
+.tool svg{width:22px;height:22px;stroke:var(--text);fill:none;stroke-width:1.6}
+.tool.on svg{stroke:var(--accent)}
+#views{grid-row:3;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:3px;padding:3px;background:var(--chrome-lo);min-width:0;min-height:0}
+#views.max>.vp{display:none}#views.max>.vp.big{display:block;grid-column:1/-1;grid-row:1/-1}
+.vp{position:relative;background:var(--vp);min-width:0;min-height:0;overflow:hidden}
+.vp canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.vp .lbl{position:absolute;left:6px;top:4px;font:11px var(--mono);color:#c9c4b8;background:rgba(0,0,0,.55);padding:1px 6px;cursor:pointer;z-index:2}
+.vp .lbl:hover{color:var(--accent)}
+.vp.active{box-shadow:inset 0 0 0 1px #6d6a76}
+#side{grid-row:3;display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--chrome-lo)}
+.pane{display:flex;flex-direction:column;min-height:0}
+.pane h3{margin:0;padding:4px 8px;font:bold 11px var(--ui);letter-spacing:.05em;text-transform:uppercase;color:var(--dim);background:#24232a;border-bottom:1px solid var(--chrome-lo)}
+#props{flex:1 1 55%;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:8px}
+#texpane{flex:1 1 45%}
+#texfilter{margin:6px 8px 0;width:calc(100% - 16px);background:var(--field);border:1px solid var(--chrome-lo);padding:3px 6px}
+#texgrid{overflow:auto;padding:6px 8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(54px,1fr));gap:6px;min-height:0}
+.sw{display:flex;flex-direction:column;align-items:center;gap:2px;background:none;border:0;padding:2px;cursor:default}
+.sw img{width:48px;height:48px;image-rendering:pixelated;box-shadow:0 0 0 1px #000}
+.sw span{font-size:9px;color:var(--dim);max-width:56px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sw.cur img{box-shadow:0 0 0 2px var(--accent)}
+.field{display:grid;grid-template-columns:78px 1fr;align-items:center;gap:6px}
+.field label{color:var(--dim)}
+.field input,.field select{width:100%;min-width:0;background:var(--field);border:1px solid var(--chrome-lo);padding:3px 5px}
+.xyz{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.xyz input{width:100%;min-width:0;background:var(--field);border:1px solid var(--chrome-lo);padding:3px 4px;font:11px var(--mono)}
+.kv{width:100%;border-collapse:collapse;font:11px var(--mono)}
+.kv td{border:1px solid var(--chrome-lo);padding:0}
+.kv td:first-child{width:40%;color:#bfb9ab;padding:2px 5px;background:#212026}
+.kv input{width:100%;background:var(--field);border:0;padding:3px 5px;font:inherit}
+.kv button{background:none;border:0;color:var(--dim);padding:0 5px}
+.help{color:var(--dim);font-size:11px;line-height:1.45}
+.help b{color:var(--text);font-weight:normal}
+.sectitle{font:bold 11px var(--ui);color:var(--accent);letter-spacing:.04em}
+#status{grid-column:1/-1;display:flex;gap:0;border-top:1px solid var(--chrome-hi);font:11px var(--mono)}
+#status div{padding:3px 10px;border-right:1px solid var(--chrome-lo);box-shadow:1px 0 0 var(--chrome-hi);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#status #st-msg{flex:1;color:var(--accent)}
+/* modal */
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;z-index:100;padding:16px}
+#modal .win{width:min(520px,100%);max-height:85vh;display:flex;flex-direction:column}
+#modal .tbar{background:linear-gradient(90deg,#2c4a78,#5677a8);color:#fff;font-weight:bold;padding:4px 8px;display:flex;justify-content:space-between}
+#modal .tbar button{background:var(--chrome);border:0;width:18px;height:16px;line-height:14px;box-shadow:inset 1px 1px 0 var(--chrome-hi),inset -1px -1px 0 var(--chrome-lo)}
+#modal .body{padding:12px;overflow:auto;display:flex;flex-direction:column;gap:10px}
+#modal .row{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.maplist{display:flex;flex-direction:column;gap:2px;max-height:280px;overflow:auto}
+.maplist button{display:flex;justify-content:space-between;gap:10px;text-align:left;background:var(--field);border:1px solid var(--chrome-lo);padding:6px 8px}
+.maplist button:hover{border-color:var(--accent)}
+.maplist small{color:var(--dim)}
+textarea{width:100%;min-height:160px;background:var(--field);border:1px solid var(--chrome-lo);color:var(--text);font:11px var(--mono);padding:6px}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;font-size:12px}
+.keys kbd{font:11px var(--mono);color:var(--accent);white-space:nowrap}
+/* run map */
+#run{position:fixed;inset:0;z-index:80;background:#000}
+#run canvas{width:100%;height:100%;display:block}
+#run .hud{position:absolute;left:max(14px,env(safe-area-inset-left,0px));top:calc(10px + env(safe-area-inset-top,0px));font:12px var(--mono);color:#e8e2d4;text-shadow:0 1px 2px #000;display:flex;flex-direction:column;gap:3px;pointer-events:none}
+#run .hud b{font:15px var(--brand);color:var(--accent);font-weight:normal}
+#run .xh{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px;pointer-events:none}
+#run .xh:before,#run .xh:after{content:"";position:absolute;background:#fff;box-shadow:0 0 0 1px #000}
+#run .xh:before{left:6px;top:0;width:2px;height:14px}#run .xh:after{top:6px;left:0;height:2px;width:14px}
+#run .toast{position:absolute;left:50%;bottom:calc(60px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);font:14px var(--ui);background:rgba(0,0,0,.7);padding:6px 14px;color:var(--accent);opacity:0;transition:opacity .3s;pointer-events:none}
+#run .toast.on{opacity:1}
+#run .hint{position:absolute;right:max(14px,env(safe-area-inset-right,0px));bottom:calc(12px + env(safe-area-inset-bottom,0px));font:11px var(--mono);color:#aaa;text-align:right;pointer-events:none}
+@media (max-width:760px){
+  #app{grid-template-columns:40px 1fr;grid-template-rows:auto auto 1fr auto auto}
+  #side{grid-column:1/-1;grid-row:4;max-height:38vh;border-left:0;border-top:1px solid var(--chrome-lo)}
+  #status{grid-row:5}
+  #status div:not(#st-msg){display:none}
+}
+@media (prefers-reduced-motion:reduce){#run .toast{transition:none}}
+</style>
+
+<div id="app">
+  <div id="menubar" class="bev">
+    <span class="brand">REGULARS MAPPER</span>
+    <div class="menu"><button id="m-file">File</button><div class="drop bev">
+      <button data-cmd="new">New map</button>
+      <button data-cmd="open">Open… <span>Ctrl+O</span></button>
+      <button data-cmd="save">Save <span>Ctrl+S</span></button>
+      <button data-cmd="saveas">Save as…</button>
+      <hr><button data-cmd="export">Export .json file</button>
+      <button data-cmd="import">Import .json file…</button>
+      <button data-cmd="copyjson">Copy map JSON</button>
+    </div></div>
+    <div class="menu"><button>Edit</button><div class="drop bev">
+      <button data-cmd="undo">Undo <span>Ctrl+Z</span></button>
+      <button data-cmd="redo">Redo <span>Ctrl+Y</span></button>
+      <hr><button data-cmd="copy">Copy <span>Ctrl+C</span></button>
+      <button data-cmd="paste">Paste <span>Ctrl+V</span></button>
+      <button data-cmd="delete">Delete <span>Del</span></button>
+      <hr><button data-cmd="selall">Select all <span>Ctrl+A</span></button>
+      <button data-cmd="selnone">Select none <span>Esc</span></button>
+    </div></div>
+    <div class="menu"><button>Map</button><div class="drop bev">
+      <button data-cmd="snap">Snap to grid <span>Shift+W</span></button>
+      <button data-cmd="gridless">Smaller grid <span>[</span></button>
+      <button data-cmd="gridmore">Larger grid <span>]</span></button>
+      <button data-cmd="snapsel">Snap selection to grid <span>Ctrl+B</span></button>
+      <hr><button data-cmd="tie">Tie to entity <span>Ctrl+T</span></button>
+      <button data-cmd="world">Move to world <span>Ctrl+W</span></button>
+      <hr><button data-cmd="mapprops">Map properties…</button>
+    </div></div>
+    <div class="menu"><button>View</button><div class="drop bev">
+      <button data-cmd="center">Center on selection <span>Ctrl+E</span></button>
+      <button data-cmd="maximize">Maximize active view <span>Shift+Z</span></button>
+      <button data-cmd="labels">Entity names in 2D</button>
+      <button data-cmd="lighting">3D lighting preview</button>
+    </div></div>
+    <div class="menu"><button>Tools</button><div class="drop bev">
+      <button data-cmd="t-select">Selection tool <span>Shift+S</span></button>
+      <button data-cmd="t-block">Block tool <span>Shift+B</span></button>
+      <button data-cmd="t-entity">Entity tool <span>Shift+E</span></button>
+      <button data-cmd="applytex">Apply current texture <span>Shift+T</span></button>
+    </div></div>
+    <div class="menu"><button>Run</button><div class="drop bev">
+      <button data-cmd="run">Run map <span>F9</span></button>
+    </div></div>
+    <div class="menu"><button>Help</button><div class="drop bev">
+      <button data-cmd="keys">Keyboard and mouse</button>
+      <button data-cmd="about">About the map format</button>
+    </div></div>
+  </div>
+
+  <div id="toolbar" class="bev">
+    <div class="tb">
+      <button class="btn" id="b-gridless" title="Smaller grid ( [ )">−</button>
+      <span class="mono" id="gridlbl">Grid 0.5 m</span>
+      <button class="btn" id="b-gridmore" title="Larger grid ( ] )">+</button>
+      <button class="btn on" id="b-snap" title="Snap to grid (Shift+W)">Snap</button>
+    </div>
+    <div class="tb">
+      <img id="curtex" alt="">
+      <span class="mono" id="curtexname">concrete/grey</span>
+      <button class="btn" id="b-apply" title="Apply current texture to the selection (Shift+T)">Apply</button>
+    </div>
+    <div class="tb">
+      <label for="entclass">Entity</label>
+      <select id="entclass"></select>
+    </div>
+    <div class="tb">
+      <button class="btn" id="b-undo" title="Undo (Ctrl+Z)">Undo</button>
+      <button class="btn" id="b-redo" title="Redo (Ctrl+Y)">Redo</button>
+    </div>
+    <button class="btn run" id="b-run" title="Walk the map (F9)">Run Map</button>
+  </div>
+
+  <div id="palette" class="bev">
+    <button class="tool on" id="t-select" title="Selection tool (Shift+S)" aria-label="Selection tool"><svg viewBox="0 0 24 24"><path d="M5 3l13 8-6 1.5 3.5 7-2.5 1.2-3.5-7L5 18z"/></svg></button>
+    <button class="tool" id="t-block" title="Block tool (Shift+B)" aria-label="Block tool"><svg viewBox="0 0 24 24"><path d="M4 8l8-4 8 4v8l-8 4-8-4z M4 8l8 4 8-4 M12 12v8"/></svg></button>
+    <button class="tool" id="t-entity" title="Entity tool (Shift+E)" aria-label="Entity tool"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="3"/><path d="M6 21v-4a6 6 0 0 1 12 0v4 M12 13v8"/></svg></button>
+  </div>
+
+  <div id="views">
+    <div class="vp" data-v="3d"><span class="lbl">camera · 3D textured</span><canvas id="c3d"></canvas></div>
+    <div class="vp" data-v="top"><span class="lbl">top (x / z)</span><canvas></canvas></div>
+    <div class="vp" data-v="front"><span class="lbl">front (x / y)</span><canvas></canvas></div>
+    <div class="vp" data-v="side"><span class="lbl">side (z / y)</span><canvas></canvas></div>
+  </div>
+
+  <div id="side" class="bev">
+    <div class="pane" style="flex:1 1 55%"><h3 id="props-title">Object properties</h3><div id="props"></div></div>
+    <div class="pane" id="texpane"><h3>Texture browser</h3><input id="texfilter" placeholder="Filter textures" aria-label="Filter textures"><div id="texgrid"></div></div>
+  </div>
+
+  <div id="status" class="bev">
+    <div id="st-msg">Loading…</div>
+    <div id="st-sel">Nothing selected</div>
+    <div id="st-size">—</div>
+    <div id="st-pos">—</div>
+    <div id="st-count">—</div>
+  </div>
+</div>
+
+<div id="modal" hidden><div class="win bev"><div class="tbar"><span id="mtitle"></span><button id="mclose" aria-label="Close">×</button></div><div class="body" id="mbody"></div></div></div>
+<input type="file" id="fileinput" accept=".json,application/json" hidden>
+
+<div id="run" hidden>
+  <canvas id="crun"></canvas>
+  <div class="hud"><b>RUN MAP</b><span id="run-map"></span><span id="run-obj"></span><span id="run-pos"></span></div>
+  <div class="xh"></div>
+  <div class="toast" id="run-toast"></div>
+  <div class="hint">WASD move · Shift run · Space jump · Mouse look (click to lock)<br>Esc to return to the editor</div>
+</div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+const $ = (s) => document.querySelector(s);
+const SAMPLE = {"format":"regulars-map","version":1,"name":"gaifong","world":{"title":"Gai Fong Street","regulars":"14","hitmen":"3","skybox":"night_city","fog":"#2b1a44"},"brushes":[{"id":1,"min":[-80.0,-0.3,-130.0],"max":[80.0,0.0,50.0],"pat":"asphalt","color":"#2c2838"},{"id":2,"min":[-64.0,-0.2,-9.0],"max":[64.0,0.02,-6.0],"pat":"pave","color":"#6f6879"},{"id":3,"min":[-64.0,-0.2,6.0],"max":[64.0,0.02,9.0],"pat":"pave","color":"#6f6879"},{"id":4,"min":[-18.0,-0.2,9.0],"max":[2.0,0.02,26.0],"pat":"brick","color":"#8a3f3c"},{"id":5,"min":[8.0,-0.2,-30.0],"max":[16.0,0.02,-9.0],"pat":"concrete","color":"#5b5862"},{"id":6,"min":[-30.0,-0.2,-108.0],"max":[44.0,0.02,-30.0],"pat":"concrete","color":"#5b5862"},{"id":7,"min":[-28.0,0.02,-86.0],"max":[-4.0,0.04,-62.0],"pat":"tile","color":"#4f4c56"},{"id":8,"min":[8.0,0.02,-86.0],"max":[40.0,0.04,-62.0],"pat":"tile","color":"#4f4c56"},{"id":9,"min":[-26.0,0.02,-108.0],"max":[40.0,0.04,-92.0],"pat":"tile","color":"#4f4c56"},{"id":10,"min":[-64.0,0.0,-30.0],"max":[-46.0,22.0,-9.0],"pat":"facade","color":"#7b3b56"},{"id":11,"min":[-46.0,0.0,-30.0],"max":[-28.0,16.0,-9.0],"pat":"facade","color":"#2f5f73"},{"id":12,"min":[-28.0,0.0,-30.0],"max":[-10.0,26.0,-9.0],"pat":"facade","color":"#8a6a2f"},{"id":13,"min":[-10.0,0.0,-30.0],"max":[8.0,19.0,-9.0],"pat":"facade","color":"#4f3f78"},{"id":14,"min":[16.0,0.0,-30.0],"max":[34.0,24.0,-9.0],"pat":"facade","color":"#6f4a3a"},{"id":15,"min":[34.0,0.0,-30.0],"max":[50.0,17.0,-9.0],"pat":"facade","color":"#356a5a"},{"id":16,"min":[50.0,0.0,-30.0],"max":[64.0,21.0,-9.0],"pat":"facade","color":"#5a4a6e"},{"id":17,"min":[-64.0,0.0,9.0],"max":[-46.0,18.0,24.0],"pat":"facade","color":"#7b3b56"},{"id":18,"min":[-46.0,0.0,9.0],"max":[-30.0,23.0,24.0],"pat":"facade","color":"#2f5f73"},{"id":19,"min":[-30.0,0.0,9.0],"max":[-18.0,15.0,26.0],"pat":"facade","color":"#8a6a2f"},{"id":20,"min":[2.0,0.0,9.0],"max":[18.0,20.0,26.0],"pat":"facade","color":"#4f3f78"},{"id":21,"min":[18.0,0.0,9.0],"max":[36.0,25.0,24.0],"pat":"facade","color":"#6f4a3a"},{"id":22,"min":[36.0,0.0,9.0],"max":[52.0,16.0,24.0],"pat":"facade","color":"#356a5a"},{"id":23,"min":[52.0,0.0,9.0],"max":[64.0,22.0,24.0],"pat":"facade","color":"#5a4a6e"},{"id":24,"min":[-30.0,0.0,26.0],"max":[18.0,24.0,40.0],"pat":"facade","color":"#7b3b56"},{"id":25,"min":[-74.0,0.0,-30.0],"max":[-64.0,13.0,26.0],"pat":"facade","color":"#2f5f73"},{"id":26,"min":[64.0,0.0,-30.0],"max":[74.0,13.0,26.0],"pat":"facade","color":"#8a6a2f"},{"id":27,"min":[-24.0,0.0,-39.25],"max":[-12.0,5.2,-36.75],"pat":"concrete","color":"#6e6878"},{"id":28,"min":[-26.0,0.0,-46.25],"max":[-14.0,2.6,-43.75],"pat":"container","color":"#2f7f86"},{"id":29,"min":[-25.25,0.0,-61.5],"max":[-22.75,2.6,-49.5],"pat":"container","color":"#5f8a33"},{"id":30,"min":[28.75,0.0,-46.0],"max":[31.25,5.2,-34.0],"pat":"concrete","color":"#6e6878"},{"id":31,"min":[31.5,0.0,-55.25],"max":[43.5,2.6,-52.75],"pat":"container","color":"#6d5a8f"},{"id":32,"min":[-3.0,0.0,-37.25],"max":[9.0,2.6,-34.75],"pat":"container","color":"#2f7f86"},{"id":33,"min":[-6.6,0.0,-44.6],"max":[-5.4,1.2,-43.4],"pat":"wood","color":"#a47a45"},{"id":34,"min":[-5.2,0.0,-44.6],"max":[-4.0,1.2,-43.4],"pat":"wood","color":"#a47a45"},{"id":35,"min":[-5.9,0.0,-43.2],"max":[-4.7,1.2,-42.0],"pat":"wood","color":"#a47a45"},{"id":36,"min":[17.4,0.0,-35.6],"max":[18.6,1.2,-34.4],"pat":"wood","color":"#a47a45"},{"id":37,"min":[18.8,0.0,-35.6],"max":[20.0,1.2,-34.4],"pat":"wood","color":"#a47a45"},{"id":38,"min":[21.4,0.0,-46.6],"max":[22.6,1.2,-45.4],"pat":"wood","color":"#a47a45"},{"id":39,"min":[-12.6,0.0,-50.6],"max":[-11.4,1.2,-49.4],"pat":"wood","color":"#a47a45"},{"id":40,"min":[7.4,0.0,-44.6],"max":[8.6,1.2,-43.4],"pat":"wood","color":"#a47a45"},{"id":41,"min":[-31.0,0.0,-110.0],"max":[-30.0,4.5,-30.0],"pat":"concrete","color":"#4d4858"},{"id":42,"min":[44.0,0.0,-110.0],"max":[45.0,4.5,-30.0],"pat":"concrete","color":"#4d4858"},{"id":43,"min":[-31.0,0.0,-110.0],"max":[45.0,4.5,-108.0],"pat":"concrete","color":"#4d4858"},{"id":44,"min":[-28.0,0.0,-62.5],"max":[-21.0,8.0,-62.0],"pat":"concrete","color":"#56707a"},{"id":45,"min":[-13.0,0.0,-62.5],"max":[-4.0,8.0,-62.0],"pat":"concrete","color":"#56707a"},{"id":46,"min":[-21.0,4.2,-62.5],"max":[-13.0,8.0,-62.0],"pat":"concrete","color":"#56707a"},{"id":47,"min":[-28.0,0.0,-86.0],"max":[-18.0,8.0,-85.5],"pat":"concrete","color":"#56707a"},{"id":48,"min":[-14.0,0.0,-86.0],"max":[-4.0,8.0,-85.5],"pat":"concrete","color":"#56707a"},{"id":49,"min":[-18.0,3.2,-86.0],"max":[-14.0,8.0,-85.5],"pat":"concrete","color":"#56707a"},{"id":50,"min":[-28.0,0.0,-86.0],"max":[-27.5,8.0,-62.0],"pat":"concrete","color":"#56707a"},{"id":51,"min":[-4.5,0.0,-86.0],"max":[-4.0,8.0,-74.0],"pat":"concrete","color":"#56707a"},{"id":52,"min":[-4.5,0.0,-71.0],"max":[-4.0,8.0,-62.0],"pat":"concrete","color":"#56707a"},{"id":53,"min":[-4.5,3.2,-74.0],"max":[-4.0,8.0,-71.0],"pat":"concrete","color":"#56707a"},{"id":54,"min":[-28.0,7.8,-86.0],"max":[-4.0,8.3,-62.0],"pat":"concrete","color":"#6e6878"},{"id":55,"min":[-23.2,0.0,-72.5],"max":[-21.2,3.0,-66.0],"pat":"wood","color":"#7a5a36"},{"id":56,"min":[-23.2,0.0,-82.5],"max":[-21.2,3.0,-75.5],"pat":"wood","color":"#7a5a36"},{"id":57,"min":[-16.4,0.0,-72.5],"max":[-14.4,3.0,-66.0],"pat":"wood","color":"#7a5a36"},{"id":58,"min":[-16.4,0.0,-82.5],"max":[-14.4,3.0,-75.5],"pat":"wood","color":"#7a5a36"},{"id":59,"min":[-10.0,0.0,-72.5],"max":[-8.0,3.0,-66.0],"pat":"wood","color":"#7a5a36"},{"id":60,"min":[-10.0,0.0,-82.5],"max":[-8.0,3.0,-75.5],"pat":"wood","color":"#7a5a36"},{"id":61,"min":[8.0,0.0,-62.5],"max":[18.0,7.0,-62.0],"pat":"concrete","color":"#7a5f4a"},{"id":62,"min":[26.0,0.0,-62.5],"max":[40.0,7.0,-62.0],"pat":"concrete","color":"#7a5f4a"},{"id":63,"min":[18.0,4.2,-62.5],"max":[26.0,7.0,-62.0],"pat":"concrete","color":"#7a5f4a"},{"id":64,"min":[8.0,0.0,-86.0],"max":[30.0,7.0,-85.5],"pat":"concrete","color":"#7a5f4a"},{"id":65,"min":[34.0,0.0,-86.0],"max":[40.0,7.0,-85.5],"pat":"concrete","color":"#7a5f4a"},{"id":66,"min":[30.0,3.2,-86.0],"max":[34.0,7.0,-85.5],"pat":"concrete","color":"#7a5f4a"},{"id":67,"min":[8.0,0.0,-86.0],"max":[8.5,7.0,-78.0],"pat":"concrete","color":"#7a5f4a"},{"id":68,"min":[8.0,0.0,-75.0],"max":[8.5,7.0,-62.0],"pat":"concrete","color":"#7a5f4a"},{"id":69,"min":[8.0,3.2,-78.0],"max":[8.5,7.0,-75.0],"pat":"concrete","color":"#7a5f4a"},{"id":70,"min":[39.5,0.0,-86.0],"max":[40.0,7.0,-62.0],"pat":"concrete","color":"#7a5f4a"},{"id":71,"min":[8.0,6.8,-86.0],"max":[40.0,7.3,-62.0],"pat":"concrete","color":"#6e6878"},{"id":72,"min":[13.3,0.0,-70.2],"max":[15.7,2.2,-67.8],"pat":"wood","color":"#a47a45"},{"id":73,"min":[13.3,0.0,-80.2],"max":[15.7,2.2,-77.8],"pat":"wood","color":"#a47a45"},{"id":74,"min":[20.3,0.0,-70.2],"max":[22.7,2.2,-67.8],"pat":"wood","color":"#a47a45"},{"id":75,"min":[20.3,0.0,-80.2],"max":[22.7,2.2,-77.8],"pat":"wood","color":"#a47a45"},{"id":76,"min":[27.3,0.0,-70.2],"max":[29.7,2.2,-67.8],"pat":"wood","color":"#a47a45"},{"id":77,"min":[27.3,0.0,-80.2],"max":[29.7,2.2,-77.8],"pat":"wood","color":"#a47a45"},{"id":78,"min":[33.8,0.0,-75.2],"max":[36.2,2.2,-72.8],"pat":"wood","color":"#a47a45"},{"id":79,"min":[-0.45,0.0,-66.45],"max":[0.45,1.15,-65.55],"pat":"concrete","color":"#6e6878"},{"id":80,"min":[5.15,0.0,-72.45],"max":[6.05,1.15,-71.55],"pat":"concrete","color":"#6e6878"},{"id":81,"min":[-1.65,0.0,-79.95],"max":[-0.75,1.15,-79.05],"pat":"concrete","color":"#6e6878"},{"id":82,"min":[3.95,0.0,-84.45],"max":[4.85,1.15,-83.55],"pat":"concrete","color":"#6e6878"},{"id":83,"min":[-22.45,0.0,-89.65],"max":[-21.55,1.15,-88.75],"pat":"concrete","color":"#6e6878"},{"id":84,"min":[31.55,0.0,-89.95],"max":[32.45,1.15,-89.05],"pat":"concrete","color":"#6e6878"},{"id":85,"min":[16.0,0.0,-89.6],"max":[19.5,1.6,-87.8],"pat":"plain","color":"#3f6a3a"},{"id":86,"min":[-26.0,0.0,-92.5],"max":[-16.0,7.6,-92.0],"pat":"concrete","color":"#5a5466"},{"id":87,"min":[-12.0,0.0,-92.5],"max":[2.0,7.6,-92.0],"pat":"concrete","color":"#5a5466"},{"id":88,"min":[6.0,0.0,-92.5],"max":[22.0,7.6,-92.0],"pat":"concrete","color":"#5a5466"},{"id":89,"min":[26.0,0.0,-92.5],"max":[40.0,7.6,-92.0],"pat":"concrete","color":"#5a5466"},{"id":90,"min":[-16.0,3.2,-92.5],"max":[-12.0,7.6,-92.0],"pat":"concrete","color":"#5a5466"},{"id":91,"min":[2.0,3.2,-92.5],"max":[6.0,7.6,-92.0],"pat":"concrete","color":"#5a5466"},{"id":92,"min":[22.0,3.2,-92.5],"max":[26.0,7.6,-92.0],"pat":"concrete","color":"#5a5466"},{"id":93,"min":[-26.0,0.0,-108.0],"max":[40.0,7.6,-107.5],"pat":"concrete","color":"#5a5466"},{"id":94,"min":[-26.0,0.0,-108.0],"max":[-25.5,7.6,-92.0],"pat":"concrete","color":"#5a5466"},{"id":95,"min":[39.5,0.0,-108.0],"max":[40.0,7.6,-92.0],"pat":"concrete","color":"#5a5466"},{"id":96,"min":[-26.0,7.2,-100.0],"max":[40.0,7.6,-92.0],"pat":"concrete","color":"#6e6878"},{"id":97,"min":[-26.0,7.2,-108.0],"max":[30.0,7.6,-100.0],"pat":"concrete","color":"#6e6878"},{"id":98,"min":[-5.2,0.0,-102.0],"max":[-2.8,2.5,-98.0],"pat":"wood","color":"#a47a45"},{"id":99,"min":[12.8,0.0,-102.0],"max":[15.2,2.5,-98.0],"pat":"wood","color":"#a47a45"},{"id":100,"min":[-25.5,0.0,-99.5],"max":[-14.5,3.4,-99.0],"pat":"plain","color":"#b9ad94"},{"id":101,"min":[-15.0,0.0,-107.5],"max":[-14.5,3.4,-103.0],"pat":"plain","color":"#b9ad94"},{"id":102,"min":[-15.0,0.0,-101.0],"max":[-14.5,3.4,-99.0],"pat":"plain","color":"#b9ad94"},{"id":103,"min":[-15.0,2.4,-103.0],"max":[-14.5,3.4,-101.0],"pat":"plain","color":"#b9ad94"},{"id":104,"min":[-21.0,0.0,-104.7],"max":[-19.4,0.8,-103.7],"pat":"wood","color":"#8a5a2e"},{"id":105,"min":[-21.85,0.0,-104.45],"max":[-21.35,0.5,-103.95],"pat":"plain","color":"#4a4458"},{"id":106,"min":[-19.05,0.0,-104.45],"max":[-18.55,0.5,-103.95],"pat":"plain","color":"#4a4458"},{"id":107,"min":[-25.4,0.0,-101.1],"max":[-24.5,1.9,-100.1],"pat":"plain","color":"#d8d8e0"},{"id":108,"min":[-25.4,0.0,-106.2],"max":[-24.4,2.0,-105.0],"pat":"plain","color":"#c41e2e"},{"id":109,"min":[-18.6,0.0,-107.4],"max":[-15.6,0.8,-106.4],"pat":"plain","color":"#6a3a4a"},{"id":110,"min":[30.0,0.0,-100.5],"max":[39.5,7.6,-100.0],"pat":"concrete","color":"#5a5466"},{"id":111,"min":[29.5,0.0,-107.5],"max":[30.0,7.6,-106.5],"pat":"concrete","color":"#5a5466"},{"id":112,"min":[29.5,0.0,-104.8],"max":[30.0,7.6,-100.5],"pat":"concrete","color":"#5a5466"},{"id":113,"min":[29.5,2.6,-106.5],"max":[30.0,7.6,-104.8],"pat":"concrete","color":"#5a5466"},{"id":114,"min":[29.55,0.0,-106.5],"max":[29.95,2.6,-104.8],"pat":"metal","color":"#a8281e","cls":"func_door_locked","kv":{"key":"stair_key","message":"Locked. The key for the roof stairs is in the breakroom."}},{"id":115,"min":[30.869,0.0,-107.5],"max":[31.338,0.35,-104.6],"pat":"concrete","color":"#6e6878"},{"id":116,"min":[31.338,0.0,-107.5],"max":[31.806,0.825,-104.6],"pat":"concrete","color":"#6e6878"},{"id":117,"min":[31.338,0.825,-104.66],"max":[31.806,2.325,-104.44],"pat":"concrete","color":"#6e6878"},{"id":118,"min":[31.806,0.0,-107.5],"max":[32.275,1.3,-104.6],"pat":"concrete","color":"#6e6878"},{"id":119,"min":[31.806,1.3,-104.66],"max":[32.275,2.8,-104.44],"pat":"concrete","color":"#6e6878"},{"id":120,"min":[32.275,0.0,-107.5],"max":[32.744,1.775,-104.6],"pat":"concrete","color":"#6e6878"},{"id":121,"min":[32.275,1.775,-104.66],"max":[32.744,3.275,-104.44],"pat":"concrete","color":"#6e6878"},{"id":122,"min":[32.744,0.0,-107.5],"max":[33.212,2.25,-104.6],"pat":"concrete","color":"#6e6878"},{"id":123,"min":[32.744,2.25,-104.66],"max":[33.212,3.75,-104.44],"pat":"concrete","color":"#6e6878"},{"id":124,"min":[33.212,0.0,-107.5],"max":[33.681,2.725,-104.6],"pat":"concrete","color":"#6e6878"},{"id":125,"min":[33.212,2.725,-104.66],"max":[33.681,4.225,-104.44],"pat":"concrete","color":"#6e6878"},{"id":126,"min":[33.681,0.0,-107.5],"max":[34.15,3.2,-104.6],"pat":"concrete","color":"#6e6878"},{"id":127,"min":[33.681,3.2,-104.66],"max":[34.15,4.7,-104.44],"pat":"concrete","color":"#6e6878"},{"id":128,"min":[34.15,0.0,-107.5],"max":[34.619,3.675,-104.6],"pat":"concrete","color":"#6e6878"},{"id":129,"min":[34.15,3.675,-104.66],"max":[34.619,5.175,-104.44],"pat":"concrete","color":"#6e6878"},{"id":130,"min":[34.619,0.0,-107.5],"max":[35.088,4.15,-104.6],"pat":"concrete","color":"#6e6878"},{"id":131,"min":[34.619,4.15,-104.66],"max":[35.088,5.65,-104.44],"pat":"concrete","color":"#6e6878"},{"id":132,"min":[35.088,0.0,-107.5],"max":[35.556,4.625,-104.6],"pat":"concrete","color":"#6e6878"},{"id":133,"min":[35.088,4.625,-104.66],"max":[35.556,6.125,-104.44],"pat":"concrete","color":"#6e6878"},{"id":134,"min":[35.556,0.0,-107.5],"max":[36.025,5.1,-104.6],"pat":"concrete","color":"#6e6878"},{"id":135,"min":[35.556,5.1,-104.66],"max":[36.025,6.6,-104.44],"pat":"concrete","color":"#6e6878"},{"id":136,"min":[36.025,0.0,-107.5],"max":[36.494,5.575,-104.6],"pat":"concrete","color":"#6e6878"},{"id":137,"min":[36.025,5.575,-104.66],"max":[36.494,7.075,-104.44],"pat":"concrete","color":"#6e6878"},{"id":138,"min":[36.494,0.0,-107.5],"max":[36.962,6.05,-104.6],"pat":"concrete","color":"#6e6878"},{"id":139,"min":[36.494,6.05,-104.66],"max":[36.962,7.55,-104.44],"pat":"concrete","color":"#6e6878"},{"id":140,"min":[36.962,0.0,-107.5],"max":[37.431,6.525,-104.6],"pat":"concrete","color":"#6e6878"},{"id":141,"min":[36.962,6.525,-104.66],"max":[37.431,8.025,-104.44],"pat":"concrete","color":"#6e6878"},{"id":142,"min":[37.431,0.0,-107.5],"max":[37.9,7.0,-104.6],"pat":"concrete","color":"#6e6878"},{"id":143,"min":[37.431,7.0,-104.66],"max":[37.9,8.5,-104.44],"pat":"concrete","color":"#6e6878"},{"id":144,"min":[37.9,7.2,-107.5],"max":[39.5,7.6,-100.5],"pat":"concrete","color":"#6e6878"},{"id":145,"min":[37.8,7.6,-104.4],"max":[37.9,8.6,-100.5],"pat":"concrete","color":"#6e6878"},{"id":146,"min":[-26.0,7.6,-92.5],"max":[40.0,8.4,-92.0],"pat":"concrete","color":"#4a4556"},{"id":147,"min":[-26.0,7.6,-108.0],"max":[30.0,8.4,-107.5],"pat":"concrete","color":"#4a4556"},{"id":148,"min":[-26.0,7.6,-107.5],"max":[-25.5,8.4,-92.5],"pat":"concrete","color":"#4a4556"},{"id":149,"min":[39.5,7.6,-100.0],"max":[40.0,8.4,-92.5],"pat":"concrete","color":"#4a4556"},{"id":150,"min":[39.5,7.6,-108.0],"max":[40.0,8.4,-100.0],"pat":"concrete","color":"#4a4556"},{"id":151,"min":[30.0,7.6,-108.0],"max":[39.5,8.4,-107.5],"pat":"concrete","color":"#4a4556"},{"id":152,"min":[-11.1,7.6,-103.3],"max":[-8.9,8.8,-101.7],"pat":"plain","color":"#9a97a2"},{"id":153,"min":[4.9,7.6,-104.3],"max":[7.1,8.8,-102.7],"pat":"plain","color":"#9a97a2"},{"id":154,"min":[18.9,7.6,-104.8],"max":[21.1,8.8,-103.2],"pat":"plain","color":"#9a97a2"},{"id":155,"min":[-21.3,7.6,-105.3],"max":[-18.7,10.5,-102.7],"pat":"concrete","color":"#6e6878"},{"id":156,"min":[-11.1,0.0,17.6],"max":[-4.9,2.6,21.8],"pat":"concrete","color":"#6e6878"},{"id":157,"min":[-15.25,0.0,12.05],"max":[-13.75,0.8,13.55],"pat":"concrete","color":"#6e6878"},{"id":158,"min":[-2.25,0.0,12.05],"max":[-0.75,0.8,13.55],"pat":"concrete","color":"#6e6878"},{"id":159,"min":[-15.75,0.0,21.75],"max":[-14.25,0.8,23.25],"pat":"concrete","color":"#6e6878"},{"id":160,"min":[-17.45,0.0,15.9],"max":[-16.95,0.5,18.1],"pat":"wood","color":"#8a5a2e"},{"id":161,"min":[0.95,0.0,16.9],"max":[1.45,0.5,19.1],"pat":"wood","color":"#8a5a2e"},{"id":162,"min":[0.95,0.0,21.9],"max":[1.45,0.5,24.1],"pat":"wood","color":"#8a5a2e"},{"id":163,"min":[-38.2,0.0,-4.3],"max":[-33.8,1.9,-2.5],"pat":"concrete","color":"#6e6878"},{"id":164,"min":[23.8,0.0,2.5],"max":[28.2,1.9,4.3],"pat":"concrete","color":"#6e6878"},{"id":165,"min":[-56.12,0.0,-6.72],"max":[-55.88,6.0,-6.48],"pat":"concrete","color":"#2e2838"},{"id":166,"min":[-42.12,0.0,6.48],"max":[-41.88,6.0,6.72],"pat":"concrete","color":"#2e2838"},{"id":167,"min":[-28.12,0.0,-6.72],"max":[-27.88,6.0,-6.48],"pat":"concrete","color":"#2e2838"},{"id":168,"min":[-14.12,0.0,6.48],"max":[-13.88,6.0,6.72],"pat":"concrete","color":"#2e2838"},{"id":169,"min":[-0.12,0.0,-6.72],"max":[0.12,6.0,-6.48],"pat":"concrete","color":"#2e2838"},{"id":170,"min":[13.88,0.0,6.48],"max":[14.12,6.0,6.72],"pat":"concrete","color":"#2e2838"},{"id":171,"min":[27.88,0.0,-6.72],"max":[28.12,6.0,-6.48],"pat":"concrete","color":"#2e2838"},{"id":172,"min":[41.88,0.0,6.48],"max":[42.12,6.0,6.72],"pat":"concrete","color":"#2e2838"},{"id":173,"min":[55.88,0.0,-6.72],"max":[56.12,6.0,-6.48],"pat":"concrete","color":"#2e2838"},{"id":174,"min":[30.38,0.0,-107.52],"max":[30.889,0.495,-104.58],"pat":"concrete","color":"#6e6878"},{"id":175,"min":[30.849,0.0,-107.52],"max":[31.358,0.97,-104.58],"pat":"concrete","color":"#6e6878"},{"id":176,"min":[31.317,0.0,-107.52],"max":[31.826,1.445,-104.58],"pat":"concrete","color":"#6e6878"},{"id":177,"min":[31.786,0.0,-107.52],"max":[32.295,1.92,-104.58],"pat":"concrete","color":"#6e6878"},{"id":178,"min":[32.255,0.0,-107.52],"max":[32.764,2.395,-104.58],"pat":"concrete","color":"#6e6878"},{"id":179,"min":[32.724,0.0,-107.52],"max":[33.233,2.87,-104.58],"pat":"concrete","color":"#6e6878"},{"id":180,"min":[33.192,0.0,-107.52],"max":[33.701,3.345,-104.58],"pat":"concrete","color":"#6e6878"},{"id":181,"min":[33.661,0.0,-107.52],"max":[34.17,3.82,-104.58],"pat":"concrete","color":"#6e6878"},{"id":182,"min":[34.13,0.0,-107.52],"max":[34.639,4.295,-104.58],"pat":"concrete","color":"#6e6878"},{"id":183,"min":[34.599,0.0,-107.52],"max":[35.108,4.77,-104.58],"pat":"concrete","color":"#6e6878"},{"id":184,"min":[35.067,0.0,-107.52],"max":[35.576,5.245,-104.58],"pat":"concrete","color":"#6e6878"},{"id":185,"min":[35.536,0.0,-107.52],"max":[36.045,5.72,-104.58],"pat":"concrete","color":"#6e6878"},{"id":186,"min":[36.005,0.0,-107.52],"max":[36.514,6.195,-104.58],"pat":"concrete","color":"#6e6878"},{"id":187,"min":[36.474,0.0,-107.52],"max":[36.983,6.67,-104.58],"pat":"concrete","color":"#6e6878"},{"id":188,"min":[36.942,0.0,-107.52],"max":[37.451,7.145,-104.58],"pat":"concrete","color":"#6e6878"},{"id":189,"min":[37.411,0.0,-107.52],"max":[37.92,7.62,-104.58],"pat":"concrete","color":"#6e6878"}],"entities":[{"id":1001,"cls":"info_player_start","pos":[-8.0,0.0,5.0],"yaw":1.571,"kv":{"targetname":"player1"}},{"id":1002,"cls":"npc_nestor","pos":[-4.134,0.0,-7.75],"yaw":5.483,"kv":{"targetname":"nestor1"}},{"id":1003,"cls":"npc_chef","pos":[-8.0,0.0,19.15],"yaw":3.142,"kv":{"targetname":"chef1"}},{"id":1004,"cls":"path_corner","pos":[-12.0,0.0,-42.0],"yaw":0.0,"kv":{"targetname":"ma1_p1","target":"ma1_p2","wait":"2"}},{"id":1005,"cls":"path_corner","pos":[6.0,0.0,-40.0],"yaw":0.0,"kv":{"targetname":"ma1_p2","target":"ma1_p3","wait":"2"}},{"id":1006,"cls":"path_corner","pos":[22.0,0.0,-38.0],"yaw":0.0,"kv":{"targetname":"ma1_p3","target":"ma1_p4","wait":"2"}},{"id":1007,"cls":"path_corner","pos":[12.0,0.0,-46.0],"yaw":0.0,"kv":{"targetname":"ma1_p4","target":"ma1_p1","wait":"2"}},{"id":1008,"cls":"npc_ma","pos":[-12.0,0.0,-42.0],"yaw":0.0,"kv":{"targetname":"ma1","target":"ma1_p1"}},{"id":1009,"cls":"path_corner","pos":[12.0,0.0,-33.0],"yaw":0.0,"kv":{"targetname":"ma2_p1","target":"ma2_p2","wait":"2"}},{"id":1010,"cls":"path_corner","pos":[0.0,0.0,-34.0],"yaw":0.0,"kv":{"targetname":"ma2_p2","target":"ma2_p3","wait":"2"}},{"id":1011,"cls":"path_corner","pos":[24.0,0.0,-34.0],"yaw":0.0,"kv":{"targetname":"ma2_p3","target":"ma2_p1","wait":"2"}},{"id":1012,"cls":"npc_ma","pos":[12.0,0.0,-33.0],"yaw":0.0,"kv":{"targetname":"ma2","target":"ma2_p1"}},{"id":1013,"cls":"path_corner","pos":[-18.8,0.0,-64.5],"yaw":0.0,"kv":{"targetname":"ma3_p1","target":"ma3_p2","wait":"2"}},{"id":1014,"cls":"path_corner","pos":[-18.8,0.0,-84.0],"yaw":0.0,"kv":{"targetname":"ma3_p2","target":"ma3_p3","wait":"2"}},{"id":1015,"cls":"path_corner","pos":[-6.3,0.0,-84.0],"yaw":0.0,"kv":{"targetname":"ma3_p3","target":"ma3_p4","wait":"2"}},{"id":1016,"cls":"path_corner","pos":[-6.3,0.0,-64.5],"yaw":0.0,"kv":{"targetname":"ma3_p4","target":"ma3_p1","wait":"2"}},{"id":1017,"cls":"npc_ma","pos":[-18.8,0.0,-64.5],"yaw":0.0,"kv":{"targetname":"ma3","target":"ma3_p1"}},{"id":1018,"cls":"path_corner","pos":[11.0,0.0,-65.0],"yaw":0.0,"kv":{"targetname":"ma4_p1","target":"ma4_p2","wait":"2"}},{"id":1019,"cls":"path_corner","pos":[32.0,0.0,-65.0],"yaw":0.0,"kv":{"targetname":"ma4_p2","target":"ma4_p3","wait":"2"}},{"id":1020,"cls":"path_corner","pos":[32.0,0.0,-83.0],"yaw":0.0,"kv":{"targetname":"ma4_p3","target":"ma4_p4","wait":"2"}},{"id":1021,"cls":"path_corner","pos":[11.0,0.0,-83.0],"yaw":0.0,"kv":{"targetname":"ma4_p4","target":"ma4_p1","wait":"2"}},{"id":1022,"cls":"npc_ma","pos":[11.0,0.0,-65.0],"yaw":0.0,"kv":{"targetname":"ma4","target":"ma4_p1"}},{"id":1023,"cls":"path_corner","pos":[-10.0,0.0,-96.0],"yaw":0.0,"kv":{"targetname":"ma5_p1","target":"ma5_p2","wait":"2"}},{"id":1024,"cls":"path_corner","pos":[10.0,0.0,-96.0],"yaw":0.0,"kv":{"targetname":"ma5_p2","target":"ma5_p3","wait":"2"}},{"id":1025,"cls":"path_corner","pos":[10.0,0.0,-104.0],"yaw":0.0,"kv":{"targetname":"ma5_p3","target":"ma5_p4","wait":"2"}},{"id":1026,"cls":"path_corner","pos":[-10.0,0.0,-104.0],"yaw":0.0,"kv":{"targetname":"ma5_p4","target":"ma5_p1","wait":"2"}},{"id":1027,"cls":"npc_ma","pos":[-10.0,0.0,-96.0],"yaw":0.0,"kv":{"targetname":"ma5","target":"ma5_p1"}},{"id":1028,"cls":"path_corner","pos":[-25.4,0.0,-74.0],"yaw":0.0,"kv":{"targetname":"wa1_p1","target":"wa1_p2","wait":"2"}},{"id":1029,"cls":"path_corner","pos":[-12.2,0.0,-74.0],"yaw":0.0,"kv":{"targetname":"wa1_p2","target":"wa1_p3","wait":"2"}},{"id":1030,"cls":"path_corner","pos":[-12.2,0.0,-84.0],"yaw":0.0,"kv":{"targetname":"wa1_p3","target":"wa1_p1","wait":"2"}},{"id":1031,"cls":"npc_wa","pos":[-25.4,0.0,-74.0],"yaw":6.189,"kv":{"targetname":"wa1","patrol_label":"Slouching in Godown 1","target":"wa1_p1"}},{"id":1032,"cls":"path_corner","pos":[27.0,0.0,-96.0],"yaw":0.0,"kv":{"targetname":"wa2_p1","target":"wa2_p2","wait":"2"}},{"id":1033,"cls":"path_corner","pos":[27.0,0.0,-103.5],"yaw":0.0,"kv":{"targetname":"wa2_p2","target":"wa2_p3","wait":"2"}},{"id":1034,"cls":"path_corner","pos":[20.0,0.0,-100.0],"yaw":0.0,"kv":{"targetname":"wa2_p3","target":"wa2_p1","wait":"2"}},{"id":1035,"cls":"npc_wa","pos":[27.0,0.0,-96.0],"yaw":5.901,"kv":{"targetname":"wa2","patrol_label":"Guarding the roof stairs","target":"wa2_p1"}},{"id":1036,"cls":"npc_yaki","pos":[-4.0,7.6,-94.6],"yaw":0.0,"kv":{"targetname":"yaki1"}},{"id":1037,"cls":"path_corner","pos":[25.0,0.0,-74.0],"yaw":0.0,"kv":{"targetname":"bigma1_p1","target":"bigma1_p2","wait":"2"}},{"id":1038,"cls":"path_corner","pos":[37.5,0.0,-74.0],"yaw":0.0,"kv":{"targetname":"bigma1_p2","target":"bigma1_p3","wait":"2"}},{"id":1039,"cls":"path_corner","pos":[37.5,0.0,-83.0],"yaw":0.0,"kv":{"targetname":"bigma1_p3","target":"bigma1_p1","wait":"2"}},{"id":1040,"cls":"npc_bigma","pos":[25.0,0.0,-74.0],"yaw":0.0,"kv":{"targetname":"bigma1","patrol_label":"Minding Godown 2","target":"bigma1_p1"}},{"id":1041,"cls":"item_key","pos":[-20.2,0.0,-104.2],"yaw":0.0,"kv":{"targetname":"stair_key"}},{"id":1042,"cls":"weapon_smg","pos":[12.0,0.0,-16.0],"yaw":0.0,"kv":{}},{"id":1043,"cls":"weapon_shotgun","pos":[-16.2,0.0,24.6],"yaw":0.0,"kv":{}},{"id":1044,"cls":"item_scope","pos":[-61.274,0.0,-7.75],"yaw":0.0,"kv":{}},{"id":1045,"cls":"light","pos":[-20.0,2.9,-103.0],"yaw":0.0,"kv":{"color":"#ffc070","brightness":"26","range":"9"}},{"id":1046,"cls":"light","pos":[8.0,11.6,-97.0],"yaw":0.0,"kv":{"color":"#ff9a3a","brightness":"40","range":"26"}},{"id":1047,"cls":"light","pos":[-16.0,6.0,-74.0],"yaw":0.0,"kv":{"color":"#9ec8ff","brightness":"45","range":"24"}},{"id":1048,"cls":"light","pos":[24.0,6.0,-74.0],"yaw":0.0,"kv":{"color":"#ffb060","brightness":"45","range":"24"}},{"id":1049,"cls":"light","pos":[6.0,6.0,-100.0],"yaw":0.0,"kv":{"color":"#bfd8ff","brightness":"45","range":"24"}},{"id":1050,"cls":"light","pos":[-14.0,7.5,-47.0],"yaw":0.0,"kv":{"color":"#ff9a3a","brightness":"60","range":"30"}},{"id":1051,"cls":"light","pos":[24.0,7.5,-45.0],"yaw":0.0,"kv":{"color":"#ff9a3a","brightness":"60","range":"30"}},{"id":1052,"cls":"light","pos":[-8.0,2.6,16.5],"yaw":0.0,"kv":{"color":"#ffa040","brightness":"70","range":"22"}},{"id":1053,"cls":"light","pos":[-40.0,4.5,-8.0],"yaw":0.0,"kv":{"color":"#ff3b6a","brightness":"45","range":"20"}},{"id":1054,"cls":"light","pos":[24.0,4.5,8.0],"yaw":0.0,"kv":{"color":"#38e0b0","brightness":"45","range":"20"}},{"id":1055,"cls":"light","pos":[45.0,4.5,-8.0],"yaw":0.0,"kv":{"color":"#ffb04a","brightness":"45","range":"20"}},{"id":1056,"cls":"info_regular_spot","pos":[-10.2,0.0,17.05],"yaw":0.0,"kv":{"activity":"stall","label":"Eating noodles at the stall"}},{"id":1057,"cls":"info_regular_spot","pos":[-8.8,0.0,17.05],"yaw":0.0,"kv":{"activity":"stall","label":"Eating noodles at the stall"}},{"id":1058,"cls":"info_regular_spot","pos":[-7.3,0.0,17.05],"yaw":0.0,"kv":{"activity":"stall","label":"Eating noodles at the stall"}},{"id":1059,"cls":"info_regular_spot","pos":[-5.9,0.0,17.05],"yaw":0.0,"kv":{"activity":"stall","label":"Eating noodles at the stall"}},{"id":1060,"cls":"info_regular_spot","pos":[-59.874,0.0,-7.75],"yaw":3.142,"kv":{"activity":"shop","label":"Browsing at Wing Kee Pawn"}},{"id":1061,"cls":"info_regular_spot","pos":[-50.573,0.0,-7.75],"yaw":3.142,"kv":{"activity":"shop","label":"Browsing at Tak Shing Pharmacy"}},{"id":1062,"cls":"info_regular_spot","pos":[-40.55,0.0,-7.75],"yaw":3.142,"kv":{"activity":"shop","label":"Browsing at Gold Dragon Caf\u00e9"}},{"id":1063,"cls":"info_regular_spot","pos":[-32.594,0.0,-7.75],"yaw":3.142,"kv":{"activity":"shop","label":"Browsing at the herbal tea shop"}},{"id":1064,"cls":"info_regular_spot","pos":[-22.786,0.0,-7.75],"yaw":3.142,"kv":{"activity":"shop","label":"Browsing at Lucky Store"}},{"id":1065,"cls":"info_regular_spot","pos":[-13.732,0.0,-7.75],"yaw":3.142,"kv":{"activity":"shop","label":"Browsing at the mahjong parlour"}},{"id":1066,"cls":"info_regular_spot","pos":[-4.858,0.0,-7.75],"yaw":3.142,"kv":{"activity":"shop","label":"Browsing at the ice caf\u00e9"}},{"id":1067,"cls":"info_regular_spot","pos":[3.469,0.0,-7.75],"yaw":3.142,"kv":{"activity":"shop","label":"Browsing at Neon Moon Club"}},{"id":1068,"cls":"info_regular_spot","pos":[21.268,0.0,-7.75],"yaw":3.142,"kv":{"activity":"shop","label":"Browsing at Wing Kee Pawn"}},{"id":1069,"cls":"info_regular_spot","pos":[30.86,0.0,-7.75],"yaw":3.142,"kv":{"activity":"shop","label":"Browsing at Tak Shing Pharmacy"}},{"id":1070,"cls":"info_regular_spot","pos":[42.311,0.0,-7.75],"yaw":3.142,"kv":{"activity":"shop","label":"Browsing at Gold Dragon Caf\u00e9"}},{"id":1071,"cls":"info_regular_spot","pos":[57.954,0.0,-7.75],"yaw":3.142,"kv":{"activity":"shop","label":"Browsing at the herbal tea shop"}},{"id":1072,"cls":"info_regular_spot","pos":[-59.237,0.0,7.75],"yaw":0.0,"kv":{"activity":"shop","label":"Browsing at Lucky Store"}},{"id":1073,"cls":"info_regular_spot","pos":[-50.203,0.0,7.75],"yaw":0.0,"kv":{"activity":"shop","label":"Browsing at the mahjong parlour"}},{"id":1074,"cls":"info_regular_spot","pos":[-36.845,0.0,7.75],"yaw":0.0,"kv":{"activity":"shop","label":"Browsing at the ice caf\u00e9"}},{"id":1075,"cls":"info_regular_spot","pos":[-22.67,0.0,7.75],"yaw":0.0,"kv":{"activity":"shop","label":"Browsing at Neon Moon Club"}},{"id":1076,"cls":"info_regular_spot","pos":[10.223,0.0,7.75],"yaw":0.0,"kv":{"activity":"shop","label":"Browsing at Wing Kee Pawn"}},{"id":1077,"cls":"info_regular_spot","pos":[23.98,0.0,7.75],"yaw":0.0,"kv":{"activity":"shop","label":"Browsing at Tak Shing Pharmacy"}},{"id":1078,"cls":"info_regular_spot","pos":[32.017,0.0,7.75],"yaw":0.0,"kv":{"activity":"shop","label":"Browsing at Gold Dragon Caf\u00e9"}},{"id":1079,"cls":"info_regular_spot","pos":[44.403,0.0,7.75],"yaw":0.0,"kv":{"activity":"shop","label":"Browsing at the herbal tea shop"}},{"id":1080,"cls":"info_regular_spot","pos":[57.72,0.0,7.75],"yaw":0.0,"kv":{"activity":"shop","label":"Browsing at Lucky Store"}},{"id":1081,"cls":"info_regular_spot","pos":[-13.228,0.0,13.495],"yaw":-2.071,"kv":{"activity":"table","label":"Chatting at the tables"}},{"id":1082,"cls":"info_regular_spot","pos":[-15.738,0.0,13.554],"yaw":2.118,"kv":{"activity":"table","label":"Chatting at the tables"}},{"id":1083,"cls":"info_regular_spot","pos":[-14.534,0.0,11.35],"yaw":0.024,"kv":{"activity":"table","label":"Chatting at the tables"}},{"id":1084,"cls":"info_regular_spot","pos":[-0.228,0.0,13.495],"yaw":-2.071,"kv":{"activity":"table","label":"Chatting at the tables"}},{"id":1085,"cls":"info_regular_spot","pos":[-2.738,0.0,13.554],"yaw":2.118,"kv":{"activity":"table","label":"Chatting at the tables"}},{"id":1086,"cls":"info_regular_spot","pos":[-1.534,0.0,11.35],"yaw":0.024,"kv":{"activity":"table","label":"Chatting at the tables"}},{"id":1087,"cls":"info_regular_spot","pos":[-13.728,0.0,23.195],"yaw":-2.071,"kv":{"activity":"table","label":"Chatting at the tables"}},{"id":1088,"cls":"info_regular_spot","pos":[-16.238,0.0,23.254],"yaw":2.118,"kv":{"activity":"table","label":"Chatting at the tables"}},{"id":1089,"cls":"info_regular_spot","pos":[-15.034,0.0,21.05],"yaw":0.024,"kv":{"activity":"table","label":"Chatting at the tables"}},{"id":1090,"cls":"info_regular_spot","pos":[-16.45,0.0,17.0],"yaw":1.571,"kv":{"activity":"bench","label":"Resting on a bench"}},{"id":1091,"cls":"info_regular_spot","pos":[0.45,0.0,18.0],"yaw":-1.571,"kv":{"activity":"bench","label":"Resting on a bench"}},{"id":1092,"cls":"info_regular_spot","pos":[0.45,0.0,23.0],"yaw":-1.571,"kv":{"activity":"bench","label":"Resting on a bench"}},{"id":1093,"cls":"info_regular_spot","pos":[-52.0,0.0,-7.6],"yaw":0.0,"kv":{"activity":"corner","label":"Waiting on the corner"}},{"id":1094,"cls":"info_regular_spot","pos":[-21.0,0.0,7.7],"yaw":3.142,"kv":{"activity":"corner","label":"Waiting on the corner"}},{"id":1095,"cls":"info_regular_spot","pos":[4.0,0.0,-7.6],"yaw":0.0,"kv":{"activity":"corner","label":"Waiting on the corner"}},{"id":1096,"cls":"info_regular_spot","pos":[29.0,0.0,7.6],"yaw":3.142,"kv":{"activity":"corner","label":"Waiting on the corner"}},{"id":1097,"cls":"info_regular_spot","pos":[45.0,0.0,-7.6],"yaw":0.0,"kv":{"activity":"corner","label":"Waiting on the corner"}},{"id":1098,"cls":"info_regular_spot","pos":[58.0,0.0,7.7],"yaw":3.142,"kv":{"activity":"corner","label":"Waiting on the corner"}},{"id":1099,"cls":"info_regular_spot","pos":[-38.0,0.0,7.6],"yaw":3.142,"kv":{"activity":"corner","label":"Waiting on the corner"}},{"id":1100,"cls":"info_regular_spot","pos":[19.0,0.0,-7.6],"yaw":0.0,"kv":{"activity":"corner","label":"Waiting on the corner"}},{"id":1101,"cls":"info_regular_spot","pos":[-62.9,0.0,-8.3],"yaw":3.142,"kv":{"activity":"door","label":"Heading home"}},{"id":1102,"cls":"info_regular_spot","pos":[-53.9,0.0,-8.3],"yaw":3.142,"kv":{"activity":"door","label":"Heading home"}},{"id":1103,"cls":"info_regular_spot","pos":[-44.9,0.0,-8.3],"yaw":3.142,"kv":{"activity":"door","label":"Heading home"}},{"id":1104,"cls":"info_regular_spot","pos":[-35.9,0.0,-8.3],"yaw":3.142,"kv":{"activity":"door","label":"Heading home"}},{"id":1105,"cls":"info_regular_spot","pos":[-26.9,0.0,-8.3],"yaw":3.142,"kv":{"activity":"door","label":"Heading home"}},{"id":1106,"cls":"info_regular_spot","pos":[-17.9,0.0,-8.3],"yaw":3.142,"kv":{"activity":"door","label":"Heading home"}},{"id":1107,"cls":"info_regular_spot","pos":[-8.9,0.0,-8.3],"yaw":3.142,"kv":{"activity":"door","label":"Heading home"}},{"id":1108,"cls":"info_regular_spot","pos":[0.1,0.0,-8.3],"yaw":3.142,"kv":{"activity":"door","label":"Heading home"}},{"id":1109,"cls":"info_regular_spot","pos":[17.1,0.0,-8.3],"yaw":3.142,"kv":{"activity":"door","label":"Heading home"}},{"id":1110,"cls":"info_regular_spot","pos":[26.1,0.0,-8.3],"yaw":3.142,"kv":{"activity":"door","label":"Heading home"}},{"id":1111,"cls":"info_regular_spot","pos":[35.1,0.0,-8.3],"yaw":3.142,"kv":{"activity":"door","label":"Heading home"}},{"id":1112,"cls":"info_regular_spot","pos":[51.1,0.0,-8.3],"yaw":3.142,"kv":{"activity":"door","label":"Heading home"}},{"id":1113,"cls":"info_regular_spot","pos":[-62.9,0.0,8.3],"yaw":0.0,"kv":{"activity":"door","label":"Heading home"}},{"id":1114,"cls":"info_regular_spot","pos":[-53.9,0.0,8.3],"yaw":0.0,"kv":{"activity":"door","label":"Heading home"}},{"id":1115,"cls":"info_regular_spot","pos":[-44.9,0.0,8.3],"yaw":0.0,"kv":{"activity":"door","label":"Heading home"}},{"id":1116,"cls":"info_regular_spot","pos":[-28.9,0.0,8.3],"yaw":0.0,"kv":{"activity":"door","label":"Heading home"}},{"id":1117,"cls":"info_regular_spot","pos":[3.1,0.0,8.3],"yaw":0.0,"kv":{"activity":"door","label":"Heading home"}},{"id":1118,"cls":"info_regular_spot","pos":[19.1,0.0,8.3],"yaw":0.0,"kv":{"activity":"door","label":"Heading home"}},{"id":1119,"cls":"info_regular_spot","pos":[28.1,0.0,8.3],"yaw":0.0,"kv":{"activity":"door","label":"Heading home"}},{"id":1120,"cls":"info_regular_spot","pos":[37.1,0.0,8.3],"yaw":0.0,"kv":{"activity":"door","label":"Heading home"}},{"id":1121,"cls":"info_regular_spot","pos":[53.1,0.0,8.3],"yaw":0.0,"kv":{"activity":"door","label":"Heading home"}},{"id":1122,"cls":"info_sniper_spot","pos":[-18.0,7.6,-94.6],"yaw":0.0,"kv":{}},{"id":1123,"cls":"info_sniper_spot","pos":[-4.0,7.6,-94.6],"yaw":0.0,"kv":{}},{"id":1124,"cls":"info_sniper_spot","pos":[10.0,7.6,-94.6],"yaw":0.0,"kv":{}},{"id":1125,"cls":"info_sniper_spot","pos":[24.0,7.6,-94.6],"yaw":0.0,"kv":{}},{"id":1126,"cls":"info_sniper_spot","pos":[36.0,7.6,-96.0],"yaw":0.0,"kv":{}},{"id":1127,"cls":"info_sniper_spot","pos":[12.0,7.6,-100.0],"yaw":0.0,"kv":{}},{"id":1128,"cls":"info_sniper_spot","pos":[-14.0,7.6,-97.0],"yaw":0.0,"kv":{}}]};
+
+// ---------------------------------------------------------------- textures (the "WAD")
+const TEXTURES = [
+  ['concrete/grey', 'concrete', '#6e6878'], ['concrete/dark', 'concrete', '#4d4858'], ['concrete/warehouse', 'concrete', '#5a5466'],
+  ['concrete/godown_teal', 'concrete', '#56707a'], ['concrete/godown_brown', 'concrete', '#7a5f4a'], ['concrete/parapet', 'concrete', '#4a4556'],
+  ['floor/asphalt', 'asphalt', '#2c2838'], ['floor/pavement', 'pave', '#6f6879'], ['floor/plaza_brick', 'brick', '#8a3f3c'], ['floor/tile', 'tile', '#4f4c56'], ['floor/yard', 'concrete', '#5b5862'],
+  ['roof/tar', 'concrete', '#35303d'], ['wall/office', 'plain', '#b9ad94'], ['wall/brick', 'brick', '#7a3a2c'],
+  ['wood/crate', 'wood', '#a47a45'], ['wood/pallet', 'wood', '#7a5a36'], ['wood/dark', 'wood', '#8a5a2e'],
+  ['container/red', 'container', '#a8452f'], ['container/teal', 'container', '#2f7f86'], ['container/green', 'container', '#5f8a33'], ['container/gold', 'container', '#c69a3e'], ['container/violet', 'container', '#6d5a8f'],
+  ['metal/shutter', 'metal', '#7d7584'], ['metal/door_red', 'metal', '#a8281e'], ['metal/ac_unit', 'metal', '#9a97a2'], ['metal/dumpster', 'metal', '#3f6a3a'],
+  ['facade/plum', 'facade', '#7b3b56'], ['facade/blue', 'facade', '#2f5f73'], ['facade/ochre', 'facade', '#8a6a2f'], ['facade/violet', 'facade', '#4f3f78'], ['facade/rust', 'facade', '#6f4a3a'], ['facade/jade', 'facade', '#356a5a'],
+  ['plain/sign_red', 'plain', '#c41e2e'], ['plain/white', 'plain', '#d8d8e0'], ['plain/black', 'plain', '#1a181f'], ['plain/couch', 'plain', '#6a3a4a'], ['plain/slate', 'plain', '#4a4458'],
+].map(([name, pat, color]) => ({ name, pat, color }));
+const TEX_SCALE = { facade: 6, tile: 4, pave: 3, brick: 2.5, asphalt: 8, concrete: 4, container: 2.6, metal: 2, wood: 1.2, plain: 4 };
+function hash(i) { let x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+function shade(hex, k) { const c = new THREE.Color(hex); c.offsetHSL(0, 0, k); return '#' + c.getHexString(); }
+const texCanvasCache = new Map();
+function texCanvas(pat, color) {
+  const key = pat + color; if (texCanvasCache.has(key)) return texCanvasCache.get(key);
+  const S = 128, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+  g.fillStyle = color; g.fillRect(0, 0, S, S); let n = 0; const r = () => hash(++n + key.length * 7.3);
+  const specks = (count, a, k) => { for (let i = 0; i < count; i++) { g.globalAlpha = a * (0.5 + r()); g.fillStyle = shade(color, (r() - 0.5) * k); g.fillRect(r() * S, r() * S, 1 + r() * 3, 1 + r() * 3); } g.globalAlpha = 1; };
+  const lines = (step, horiz, col, w) => { g.strokeStyle = col; g.lineWidth = w; for (let k = 0; k <= S; k += step) { g.beginPath(); horiz ? (g.moveTo(0, k), g.lineTo(S, k)) : (g.moveTo(k, 0), g.lineTo(k, S)); g.stroke(); } };
+  if (pat === 'concrete') { specks(500, 0.35, 0.18); g.globalAlpha = 0.18; for (let i = 0; i < 6; i++) { g.fillStyle = shade(color, -0.08); g.beginPath(); g.arc(r() * S, r() * S, 6 + r() * 18, 0, 7); g.fill(); } g.globalAlpha = 1; }
+  if (pat === 'asphalt') specks(900, 0.4, 0.2);
+  if (pat === 'pave' || pat === 'tile') { specks(400, 0.3, 0.14); lines(S / (pat === 'tile' ? 4 : 3), true, 'rgba(11,7,16,.55)', 2); lines(S / (pat === 'tile' ? 4 : 3), false, 'rgba(11,7,16,.55)', 2); }
+  if (pat === 'brick') { specks(300, 0.3, 0.16); const bh = S / 8, bw = S / 4; g.strokeStyle = 'rgba(30,14,14,.7)'; g.lineWidth = 2; for (let y = 0; y < S; y += bh) { g.beginPath(); g.moveTo(0, y); g.lineTo(S, y); g.stroke(); const off = (y / bh) % 2 ? bw / 2 : 0; for (let x = off; x < S; x += bw) { g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + bh); g.stroke(); } } }
+  if (pat === 'wood') { for (let y = 0; y < S; y += 16) { g.fillStyle = shade(color, (r() - 0.5) * 0.12); g.fillRect(0, y, S, 15); } lines(16, true, 'rgba(40,20,8,.75)', 2); specks(150, 0.3, 0.2); }
+  if (pat === 'container') { for (let x = 0; x < S; x += 10) { g.fillStyle = 'rgba(11,7,16,.35)'; g.fillRect(x, 0, 3, S); } g.globalAlpha = 0.25; for (let i = 0; i < 5; i++) { g.fillStyle = '#0b0710'; g.beginPath(); g.arc(r() * S, r() * S, 6 + r() * 12, 0, 7); g.fill(); } g.globalAlpha = 1; }
+  if (pat === 'metal') { for (let y = 0; y < S; y += 8) { g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(0, y, S, 3); } specks(120, 0.25, 0.2); }
+  if (pat === 'plain') specks(120, 0.15, 0.08);
+  if (pat === 'facade') {
+    specks(250, 0.3, 0.14); const cols = 3, rows = 3, cw = S / cols, rh = S / rows;
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) { const lit = r() < 0.45; g.fillStyle = '#0b0710'; g.fillRect(x * cw + 7, y * rh + 8, cw - 14, rh - 16); g.fillStyle = lit ? ['#ffd98a', '#ffeebc', '#9fd8ff', '#ffb070'][Math.floor(r() * 4)] : '#28223a'; g.fillRect(x * cw + 9, y * rh + 10, cw - 18, rh - 20); }
+    g.fillStyle = shade(color, -0.12); for (let y = 0; y < rows; y++) g.fillRect(0, y * rh + rh - 4, S, 3);
+  }
+  texCanvasCache.set(key, c); return c;
+}
+const texCache = new Map();
+function texFor(pat, color) {
+  const key = pat + color; if (texCache.has(key)) return texCache.get(key);
+  const t = new THREE.CanvasTexture(texCanvas(pat, color)); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.NearestFilter; t.anisotropy = 4;
+  texCache.set(key, t); return t;
+}
+const texName = (pat, color) => (TEXTURES.find((t) => t.pat === pat && t.color.toLowerCase() === (color || '').toLowerCase()) || { name: pat + '/' + (color || '').replace('#', '') }).name;
+
+// ---------------------------------------------------------------- entity classes (the "FGD")
+const ENT = {
+  info_player_start: { color: '#3ce07a', w: 0.8, h: 1.8, desc: 'Where the player begins.', kv: {} },
+  npc_ma: { color: '#ff6a3d', w: 0.7, h: 1.2, desc: 'Ma, Yaki\'s small goon. Walks the path_corner chain named in target; charges when he spots you.', kv: { targetname: '', target: '', patrol_label: 'Patrolling' } },
+  npc_bigma: { color: '#ff9a3d', w: 1.1, h: 1.9, desc: 'Big Ma. Slow, hits hard. Same patrol keys as npc_ma.', kv: { targetname: '', target: '', patrol_label: 'Patrolling' } },
+  npc_wa: { color: '#c06aff', w: 0.9, h: 2.2, desc: 'Wa, the slouching bruiser with a pipe. Circles and dodges when you aim at him.', kv: { targetname: '', target: '', patrol_label: 'Patrolling' } },
+  npc_yaki: { color: '#ff3d7a', w: 0.8, h: 1.9, desc: 'Yaki, the boss. Snipes from info_sniper_spot points and gives orders.', kv: { targetname: 'yaki' } },
+  npc_regular: { color: '#cfcfd6', w: 0.7, h: 1.8, desc: 'A regular going about their life. Set hitman_candidate to 1 to allow a hitman to spawn here.', kv: { targetname: '', hitman_candidate: '1' } },
+  npc_nestor: { color: '#d8c8a8', w: 0.7, h: 1.85, desc: 'Mr. Nestor, a regular who is never a hitman.', kv: {} },
+  npc_chef: { color: '#e8e070', w: 0.7, h: 1.75, desc: 'The noodle chef. Cooks, and hides when shots go off.', kv: {} },
+  path_corner: { color: '#ffd23c', w: 0.35, h: 0.35, desc: 'A patrol waypoint. target names the next corner; wait is seconds to pause here.', kv: { targetname: '', target: '', wait: '2' } },
+  info_sniper_spot: { color: '#ff5050', w: 0.45, h: 0.45, desc: 'A perch Yaki can move to and shoot from.', kv: {} },
+  info_regular_spot: { color: '#8fd0ff', w: 0.45, h: 0.45, desc: 'Somewhere regulars go. activity: stall, shop, table, bench, corner or door.', kv: { activity: 'corner', label: 'Out for a walk' } },
+  item_key: { color: '#ffd23c', w: 0.45, h: 0.45, desc: 'A key. A func_door_locked whose key matches this targetname opens once it is picked up.', kv: { targetname: 'stair_key' } },
+  weapon_smg: { color: '#ffb43c', w: 0.6, h: 0.4, desc: 'MP5K pickup.', kv: {} },
+  weapon_shotgun: { color: '#ffb43c', w: 0.6, h: 0.4, desc: 'Pump shotgun pickup.', kv: {} },
+  weapon_rifle: { color: '#ffb43c', w: 0.7, h: 0.4, desc: 'Sniper rifle pickup.', kv: {} },
+  item_scope: { color: '#ffb43c', w: 0.4, h: 0.35, desc: 'A scope that fits the Beretta or MP5K.', kv: {} },
+  light: { color: '#fff3a0', w: 0.35, h: 0.35, desc: 'A point light. color, brightness and range (metres).', kv: { color: '#ffb060', brightness: '40', range: '20' } },
+};
+const BRUSH_ENT = {
+  func_door_locked: { color: '#ff4fd0', desc: 'A door that stays shut until the player holds the item_key named in key.', kv: { key: 'stair_key', message: 'Locked.' } },
+  func_illusionary: { color: '#4fd0ff', desc: 'Looks solid but you walk through it. Good for signs, hanging cloth, decoration.', kv: {} },
+  trigger_objective: { color: '#a0ff4f', desc: 'Invisible volume. Shows message when the player walks in.', kv: { message: 'Find the key.' } },
+};
+
+// ---------------------------------------------------------------- state
+let map = null, nextId = 1;
+const sel = new Set();
+let tool = 'select', grid = 0.5, snapOn = true, labelsOn = true, lightPreview = false;
+let curTex = TEXTURES[0], curEnt = 'npc_ma';
+let pending = null;                  // block tool box being drawn: {min,max}
+let lastBox = { min: [0, 0, 0], max: [2, 3, 2] };
+let mapName = 'gaifong', dirty = false;
+const undoStack = [], redoStack = [];
+const isBrush = (o) => !!o.min;
+const all = () => [...map.brushes, ...map.entities];
+const byId = (id) => map.brushes.find((b) => b.id === id) || map.entities.find((e) => e.id === id);
+const selObjs = () => [...sel].map(byId).filter(Boolean);
+const snapv = (v) => (snapOn ? Math.round(v / grid) * grid : Math.round(v * 1000) / 1000);
+const r3 = (v) => Math.round(v * 1000) / 1000;
+function boxOf(o) {
+  if (isBrush(o)) return { min: o.min, max: o.max };
+  const c = ENT[o.cls] || { w: 0.5, h: 0.5 }, hw = c.w / 2;
+  return { min: [o.pos[0] - hw, o.pos[1], o.pos[2] - hw], max: [o.pos[0] + hw, o.pos[1] + c.h, o.pos[2] + hw] };
+}
+function selBox() {
+  const os = selObjs(); if (!os.length) return null;
+  const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+  for (const o of os) { const b = boxOf(o); for (let i = 0; i < 3; i++) { mn[i] = Math.min(mn[i], b.min[i]); mx[i] = Math.max(mx[i], b.max[i]); } }
+  return { min: mn, max: mx };
+}
+function loadMap(m, name) {
+  map = JSON.parse(JSON.stringify(m)); map.world = map.world || {}; map.brushes = map.brushes || []; map.entities = map.entities || [];
+  nextId = 1 + Math.max(0, ...all().map((o) => o.id || 0));
+  for (const o of all()) if (!o.id) o.id = nextId++;
+  for (const e of map.entities) { e.kv = e.kv || {}; e.yaw = e.yaw || 0; }
+  mapName = name || map.name || 'untitled'; map.name = mapName;
+  sel.clear(); pending = null; undoStack.length = 0; redoStack.length = 0; dirty = false;
+  rebuild3D(); frameAll(); refreshProps(); redraw(); status();
+}
+function snapshot() { return JSON.stringify({ world: map.world, brushes: map.brushes, entities: map.entities }); }
+function pushUndo() { undoStack.push({ s: snapshot(), sel: [...sel] }); if (undoStack.length > 120) undoStack.shift(); redoStack.length = 0; dirty = true; queueAutosave(); }
+function restore(st) { const o = JSON.parse(st.s); map.world = o.world; map.brushes = o.brushes; map.entities = o.entities; sel.clear(); for (const id of st.sel) if (byId(id)) sel.add(id); rebuild3D(); refreshProps(); redraw(); status(); }
+function undo() { if (!undoStack.length) return msg('Nothing to undo'); redoStack.push({ s: snapshot(), sel: [...sel] }); restore(undoStack.pop()); msg('Undo'); queueAutosave(); }
+function redo() { if (!redoStack.length) return msg('Nothing to redo'); undoStack.push({ s: snapshot(), sel: [...sel] }); restore(redoStack.pop()); msg('Redo'); queueAutosave(); }
+function changed(objs) { for (const o of objs) sync3D(o); refreshProps(); redraw(); status(); }
+
+// ---------------------------------------------------------------- status bar
+let msgT = 0;
+function msg(t) { $('#st-msg').textContent = t; clearTimeout(msgT); msgT = setTimeout(() => { $('#st-msg').textContent = mapName + (dirty ? ' · unsaved changes' : ' · saved'); }, 3500); }
+function status() {
+  const os = selObjs();
+  $('#st-sel').textContent = !os.length ? 'Nothing selected' : os.length === 1 ? (isBrush(os[0]) ? (os[0].cls || 'brush') + ' #' + os[0].id : os[0].cls + (os[0].kv.targetname ? ' "' + os[0].kv.targetname + '"' : '')) : os.length + ' objects';
+  const b = pending || selBox();
+  $('#st-size').textContent = b ? `${r3(b.max[0] - b.min[0])} × ${r3(b.max[1] - b.min[1])} × ${r3(b.max[2] - b.min[2])} m` : '—';
+  $('#st-count').textContent = `${map.brushes.length} brushes · ${map.entities.length} entities`;
+}
+
+// ---------------------------------------------------------------- 2D views
+const VIEWS = {
+  top: { ua: 0, va: 2, vs: 1, name: 'top' },     // screen down = +z (north is up)
+  front: { ua: 0, va: 1, vs: -1, name: 'front' },
+  side: { ua: 2, va: 1, vs: -1, name: 'side' },
+};
+for (const [k, v] of Object.entries(VIEWS)) { v.el = document.querySelector(`.vp[data-v="${k}"]`); v.cv = v.el.querySelector('canvas'); v.g = v.cv.getContext('2d'); v.cu = 0; v.cvv = 0; v.zoom = 6; v.da = 3 - v.ua - v.va; }
+let activeView = 'top', need2D = true; const MONO = '"JetBrains Mono", Consolas, monospace';
+function redraw() { need2D = true; need3D = true; }
+function W2S(v, p) { return [(p[v.ua] - v.cu) * v.zoom + v.w / 2, (p[v.va] - v.cvv) * v.zoom * v.vs + v.h / 2]; }
+function S2W(v, sx, sy) { return [v.cu + (sx - v.w / 2) / v.zoom, v.cvv + (sy - v.h / 2) / (v.zoom * v.vs)]; }
+function rectOf(v, b) { const a = W2S(v, b.min), c = W2S(v, b.max); return [Math.min(a[0], c[0]), Math.min(a[1], c[1]), Math.abs(c[0] - a[0]), Math.abs(c[1] - a[1])]; }
+function resize2D() { for (const v of Object.values(VIEWS)) { const r = v.el.getBoundingClientRect(), d = devicePixelRatio || 1; v.w = r.width; v.h = r.height; v.cv.width = Math.max(1, r.width * d); v.cv.height = Math.max(1, r.height * d); v.g.setTransform(d, 0, 0, d, 0, 0); } need2D = true; }
+function frameAll() {
+  const b = map.brushes.length ? map.brushes.reduce((a, o) => ({ min: a.min.map((x, i) => Math.min(x, o.min[i])), max: a.max.map((x, i) => Math.max(x, o.max[i])) }), { min: [1e9, 1e9, 1e9], max: [-1e9, -1e9, -1e9] }) : { min: [-20, 0, -20], max: [20, 10, 20] };
+  // frame the playable area, not the huge ground slab
+  const core = map.brushes.filter((o) => o.max[1] - o.min[1] > 0.5);
+  const bb = core.length ? core.reduce((a, o) => ({ min: a.min.map((x, i) => Math.min(x, o.min[i])), max: a.max.map((x, i) => Math.max(x, o.max[i])) }), { min: [1e9, 1e9, 1e9], max: [-1e9, -1e9, -1e9] }) : b;
+  resize2D(); for (const v of Object.values(VIEWS)) centerOn(v, bb, 1.05);
+  const c = [(bb.min[0] + bb.max[0]) / 2, (bb.min[1] + bb.max[1]) / 2, (bb.min[2] + bb.max[2]) / 2];
+  cam.pos.set(c[0], 40, bb.max[2] + 25); cam.yaw = 0; cam.pitch = -0.75; need3D = true;
+  if (map.entities.find((e) => e.cls === 'info_player_start')) { const p = map.entities.find((e) => e.cls === 'info_player_start').pos; cam.pos.set(p[0] + 6, p[1] + 9, p[2] + 14); cam.yaw = 0.35; cam.pitch = -0.45; }
+}
+function centerOn(v, b, pad = 1.3) {
+  v.cu = (b.min[v.ua] + b.max[v.ua]) / 2; v.cvv = (b.min[v.va] + b.max[v.va]) / 2;
+  const su = Math.max(1, b.max[v.ua] - b.min[v.ua]) * pad, sv = Math.max(1, b.max[v.va] - b.min[v.va]) * pad;
+  v.zoom = Math.max(0.5, Math.min(200, Math.min(v.w / su, v.h / sv)));
+}
+function drawGrid(v) {
+  const g = v.g; g.fillStyle = '#000'; g.fillRect(0, 0, v.w, v.h);
+  let step = grid; while (step * v.zoom < 7) step *= 2;
+  const [u0, v0] = S2W(v, 0, v.vs > 0 ? 0 : v.h), [u1, v1] = S2W(v, v.w, v.vs > 0 ? v.h : 0);
+  g.lineWidth = 1;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = Math.floor(u0 / step); i * step <= u1; i++) { const u = i * step, major = Math.abs(Math.round(u / 8) * 8 - u) < 1e-6; if ((pass === 1) !== major) continue; const x = Math.round(W2S(v, axisPoint(v, u, 0))[0]) + 0.5; g.strokeStyle = major ? '#3a3840' : '#1d1c21'; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, v.h); g.stroke(); }
+    for (let i = Math.floor(Math.min(v0, v1) / step); i * step <= Math.max(v0, v1); i++) { const w = i * step, major = Math.abs(Math.round(w / 8) * 8 - w) < 1e-6; if ((pass === 1) !== major) continue; const y = Math.round(W2S(v, axisPoint(v, 0, w))[1]) + 0.5; g.strokeStyle = major ? '#3a3840' : '#1d1c21'; g.beginPath(); g.moveTo(0, y); g.lineTo(v.w, y); g.stroke(); }
+  }
+  const o = W2S(v, [0, 0, 0]); g.strokeStyle = '#4b3a3a'; g.beginPath(); g.moveTo(Math.round(o[0]) + 0.5, 0); g.lineTo(Math.round(o[0]) + 0.5, v.h); g.moveTo(0, Math.round(o[1]) + 0.5); g.lineTo(v.w, Math.round(o[1]) + 0.5); g.stroke();
+}
+function axisPoint(v, u, w) { const p = [0, 0, 0]; p[v.ua] = u; p[v.va] = w; return p; }
+function brushStroke(o) { if (o.cls && BRUSH_ENT[o.cls]) return BRUSH_ENT[o.cls].color; return shade(o.color || '#888', 0.18); }
+function draw2D(v) {
+  const g = v.g; drawGrid(v);
+  // brushes, big ones first so small ones stay on top
+  const bs = [...map.brushes].sort((a, b) => (b.max[0] - b.min[0]) * (b.max[2] - b.min[2]) - (a.max[0] - a.min[0]) * (a.max[2] - a.min[2]));
+  g.lineWidth = 1;
+  for (const o of bs) {
+    if (sel.has(o.id)) continue; const [x, y, w, h] = rectOf(v, o);
+    if (x > v.w || y > v.h || x + w < 0 || y + h < 0) continue;
+    g.strokeStyle = brushStroke(o); g.globalAlpha = o.cls === 'func_illusionary' ? 0.55 : 0.9; g.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(w), Math.round(h)); g.globalAlpha = 1;
+  }
+  // patrol links
+  g.setLineDash([4, 4]); g.strokeStyle = 'rgba(255,210,60,.55)';
+  const named = {}; for (const e of map.entities) if (e.kv.targetname) named[e.kv.targetname] = e;
+  for (const e of map.entities) { const t = e.kv.target && named[e.kv.target]; if (!t || t === e) continue; const a = W2S(v, centerOfEnt(e)), b = W2S(v, centerOfEnt(t)); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); }
+  g.setLineDash([]);
+  // entities
+  for (const e of map.entities) {
+    const c = ENT[e.cls] || { color: '#fff' }; const [x, y, w, h] = rectOf(v, boxOf(e)); const sw = Math.max(5, w), sh = Math.max(5, h), sx = x + w / 2 - sw / 2, sy = y + h / 2 - sh / 2;
+    if (sx > v.w || sy > v.h || sx + sw < 0 || sy + sh < 0) continue;
+    const s = sel.has(e.id); g.fillStyle = s ? 'rgba(255,59,48,.35)' : c.color + '44'; g.fillRect(sx, sy, sw, sh); g.strokeStyle = s ? '#ff3b30' : c.color; g.strokeRect(Math.round(sx) + 0.5, Math.round(sy) + 0.5, Math.round(sw), Math.round(sh));
+    if (v === VIEWS.top && (e.cls.startsWith('npc_') || e.cls === 'info_player_start' || e.cls === 'info_regular_spot')) { const cx = sx + sw / 2, cy = sy + sh / 2, L = Math.max(8, sw * 0.9); g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.sin(e.yaw) * L, cy + Math.cos(e.yaw) * L); g.stroke(); }
+    if (labelsOn && v.zoom > 9 && !e.cls.startsWith('info_regular') && e.cls !== 'path_corner') { g.fillStyle = s ? '#ff8a80' : c.color; g.font = '10px ' + MONO; g.fillText(e.kv.targetname || e.cls, sx + sw + 3, sy + 9); }
+  }
+  // selected brushes on top, red
+  for (const o of map.brushes) { if (!sel.has(o.id)) continue; const [x, y, w, h] = rectOf(v, o); g.fillStyle = 'rgba(255,59,48,.12)'; g.fillRect(x, y, w, h); g.strokeStyle = '#ff3b30'; g.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(w), Math.round(h)); const cx = x + w / 2, cy = y + h / 2; g.beginPath(); g.moveTo(cx - 4, cy - 4); g.lineTo(cx + 4, cy + 4); g.moveTo(cx + 4, cy - 4); g.lineTo(cx - 4, cy + 4); g.stroke(); }
+  // selection bounds + handles / pending block
+  const b = pending || (tool !== 'entity' ? selBox() : null);
+  if (b) {
+    const [x, y, w, h] = rectOf(v, b); g.strokeStyle = pending ? '#ffffff' : '#ffd23c'; g.setLineDash(pending ? [5, 3] : [2, 3]); g.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(w), Math.round(h)); g.setLineDash([]);
+    for (const [hx, hy] of handlePts(v, b)) { g.fillStyle = '#fff'; g.fillRect(hx - 3, hy - 3, 7, 7); g.strokeStyle = '#000'; g.strokeRect(hx - 3 + 0.5, hy - 3 + 0.5, 6, 6); }
+    g.fillStyle = '#ffd23c'; g.font = '11px ' + MONO;
+    const du = r3(b.max[v.ua] - b.min[v.ua]), dv = r3(b.max[v.va] - b.min[v.va]);
+    g.fillText(du + ' m', x + w / 2 - 14, y - 7); g.fillText(dv + ' m', x + w + 9, y + h / 2 + 4);
+    if (pending) { g.fillStyle = '#fff'; g.fillText('Enter to create · Esc to cancel', 8, v.h - 8); }
+  }
+  if (drag && drag.kind === 'marquee' && drag.view === v) { g.strokeStyle = '#fff'; g.setLineDash([3, 3]); const [x0, y0] = drag.s0, [x1, y1] = drag.s1; g.strokeRect(Math.min(x0, x1) + 0.5, Math.min(y0, y1) + 0.5, Math.abs(x1 - x0), Math.abs(y1 - y0)); g.setLineDash([]); }
+}
+function centerOfEnt(e) { const b = boxOf(e); return [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2]; }
+function handlePts(v, b) {
+  const [x, y, w, h] = rectOf(v, b); const out = [];
+  for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) if (i || j) out.push([x + w / 2 + i * (w / 2 + 5), y + h / 2 + j * (h / 2 + 5), i, j]);
+  return out;
+}
+
+// ---------------------------------------------------------------- 2D mouse
+let drag = null, spaceHeld = false, hoverView = null;
+function evPos(v, e) { const r = v.cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+function pick2D(v, sx, sy) {
+  const hits = [];
+  for (const e of map.entities) { const [x, y, w, h] = rectOf(v, boxOf(e)); const sw = Math.max(9, w), sh = Math.max(9, h), x0 = x + w / 2 - sw / 2, y0 = y + h / 2 - sh / 2; if (sx >= x0 && sx <= x0 + sw && sy >= y0 && sy <= y0 + sh) hits.push({ o: e, a: -1 }); }
+  const va = v.w * v.h;
+  for (const o of map.brushes) {
+    const [x, y, w, h] = rectOf(v, o); if (sx < x - 4 || sx > x + w + 4 || sy < y - 4 || sy > y + h + 4) continue;
+    const edge = Math.min(Math.abs(sx - x), Math.abs(sx - x - w), Math.abs(sy - y), Math.abs(sy - y - h)) <= 4;
+    const centre = Math.abs(sx - x - w / 2) < 6 && Math.abs(sy - y - h / 2) < 6;
+    const inside = sx >= x && sx <= x + w && sy >= y && sy <= y + h && w * h < va * 0.45;
+    if (edge || centre || inside) hits.push({ o, a: w * h * (edge || centre ? 0.5 : 1) });
+  }
+  hits.sort((a, b) => a.a - b.a); return hits.map((h) => h.o);
+}
+function hitHandle(v, sx, sy, b) { for (const [hx, hy, i, j] of handlePts(v, b)) if (Math.abs(sx - hx) <= 6 && Math.abs(sy - hy) <= 6) return [i, j]; return null; }
+function insideBox2D(v, sx, sy, b) { const [x, y, w, h] = rectOf(v, b); return sx >= x && sx <= x + w && sy >= y && sy <= y + h; }
+for (const [k, v] of Object.entries(VIEWS)) {
+  v.cv.addEventListener('mousedown', (e) => {
+    e.preventDefault(); setActive(k); closeMenus();
+    const [sx, sy] = evPos(v, e), [wu, wv] = S2W(v, sx, sy);
+    if (e.button === 1 || e.button === 2 || spaceHeld) { drag = { kind: 'pan', view: v, s0: [sx, sy], c0: [v.cu, v.cvv] }; return; }
+    if (e.button !== 0) return;
+    if (tool === 'block') {
+      if (pending) { const hh = hitHandle(v, sx, sy, pending); if (hh) { drag = { kind: 'resize', view: v, hh, box0: clone(pending), w0: [wu, wv], pend: true }; return; } if (insideBox2D(v, sx, sy, pending)) { drag = { kind: 'move', view: v, box0: clone(pending), w0: [wu, wv], pend: true }; return; } }
+      const a = [snapv(wu), snapv(wv)]; const mn = [...lastBox.min], mx = [...lastBox.max];
+      if (v !== VIEWS.top) { const dc = v.da === 2 ? VIEWS.top.cvv : VIEWS.top.cu, half = (lastBox.max[v.da] - lastBox.min[v.da]) / 2; mn[v.da] = snapv(dc - half); mx[v.da] = mn[v.da] + 2 * half; }
+      if (!pending && sel.size) { const sb = selBox(); mn[v.da] = sb.min[v.da]; mx[v.da] = sb.max[v.da]; }
+      if (v === VIEWS.top) { mn[1] = Math.min(mn[1], mx[1] - grid); }
+      mn[v.ua] = mx[v.ua] = a[0]; mn[v.va] = mx[v.va] = a[1];
+      pending = { min: mn, max: mx }; drag = { kind: 'draw', view: v, a }; redraw(); return;
+    }
+    if (tool === 'entity') {
+      const p = [0, 0, 0]; p[v.ua] = snapv(wu); p[v.va] = snapv(wv); if (v !== VIEWS.top) p[v.da] = snapv(v.da === 2 ? VIEWS.top.cvv : VIEWS.top.cu);
+      placeEntity(p); return;
+    }
+    // selection tool
+    const sb = selBox();
+    if (sb) { const hh = hitHandle(v, sx, sy, sb); if (hh) { pushUndo(); drag = { kind: 'resize', view: v, hh, box0: sb, objs0: selObjs().map(clone), w0: [wu, wv] }; return; } }
+    const hits = pick2D(v, sx, sy);
+    const onSel = hits.find((o) => sel.has(o.id));
+    if (onSel && !e.ctrlKey) { pushUndo(); if (e.shiftKey) cloneSelection(); drag = { kind: 'move', view: v, objs0: selObjs().map(clone), w0: [wu, wv], moved: false, hits, cur: onSel, cycle: !e.shiftKey }; return; }
+    if (hits.length) {
+      const o = hits[0];
+      if (e.ctrlKey) { sel.has(o.id) ? sel.delete(o.id) : sel.add(o.id); afterSelect(); return; }
+      sel.clear(); sel.add(o.id); afterSelect(); pushUndo(); drag = { kind: 'move', view: v, objs0: selObjs().map(clone), w0: [wu, wv], moved: false }; return;
+    }
+    drag = { kind: 'marquee', view: v, s0: [sx, sy], s1: [sx, sy], add: e.ctrlKey };
+  });
+  v.cv.addEventListener('mousemove', (e) => { hoverView = k; const [sx, sy] = evPos(v, e), w = S2W(v, sx, sy); const p = ['x', 'y', 'z']; $('#st-pos').textContent = `${p[v.ua]} ${r3(snapOn ? snapv(w[0]) : w[0])}  ${p[v.va]} ${r3(snapOn ? snapv(w[1]) : w[1])}`; v.cv.style.cursor = cursorFor(v, sx, sy); });
+  v.cv.addEventListener('mouseleave', () => { if (hoverView === k) hoverView = null; });
+  v.cv.addEventListener('wheel', (e) => { e.preventDefault(); const [sx, sy] = evPos(v, e), before = S2W(v, sx, sy); v.zoom = Math.max(0.3, Math.min(400, v.zoom * (e.deltaY < 0 ? 1.2 : 1 / 1.2))); const after = S2W(v, sx, sy); v.cu += before[0] - after[0]; v.cvv += before[1] - after[1]; need2D = true; }, { passive: false });
+  v.cv.addEventListener('contextmenu', (e) => e.preventDefault());
+  v.cv.addEventListener('dblclick', () => { if (sel.size) $('#props').querySelector('input,select')?.focus(); });
+}
+function cursorFor(v, sx, sy) {
+  if (spaceHeld) return 'grab';
+  const b = pending || (tool === 'select' ? selBox() : null); if (b) { const hh = hitHandle(v, sx, sy, b); if (hh) return hh[0] && hh[1] ? (hh[0] * hh[1] * v.vs > 0 ? 'nwse-resize' : 'nesw-resize') : hh[0] ? 'ew-resize' : 'ns-resize'; if (insideBox2D(v, sx, sy, b)) return 'move'; }
+  return tool === 'block' || tool === 'entity' ? 'crosshair' : 'default';
+}
+addEventListener('mousemove', (e) => {
+  if (!drag) return; const v = drag.view; const [sx, sy] = evPos(v, e), [wu, wv] = S2W(v, sx, sy);
+  if (drag.kind === 'pan') { v.cu = drag.c0[0] - (sx - drag.s0[0]) / v.zoom; v.cvv = drag.c0[1] - (sy - drag.s0[1]) / (v.zoom * v.vs); need2D = true; return; }
+  if (drag.kind === 'marquee') { drag.s1 = [sx, sy]; need2D = true; return; }
+  if (drag.kind === 'draw') { const b = [snapv(wu), snapv(wv)]; pending.min[v.ua] = Math.min(drag.a[0], b[0]); pending.max[v.ua] = Math.max(drag.a[0], b[0]); pending.min[v.va] = Math.min(drag.a[1], b[1]); pending.max[v.va] = Math.max(drag.a[1], b[1]); redraw(); status(); return; }
+  const du = snapv(wu - drag.w0[0]), dv = snapv(wv - drag.w0[1]);
+  if (drag.kind === 'move') {
+    if (!du && !dv && !drag.moved) return; drag.moved = true;
+    if (drag.pend) { const b0 = drag.box0; for (const k2 of ['min', 'max']) { pending[k2][v.ua] = r3(b0[k2][v.ua] + du); pending[k2][v.va] = r3(b0[k2][v.va] + dv); } redraw(); return; }
+    for (const o0 of drag.objs0) { const o = byId(o0.id); if (isBrush(o)) { for (const k2 of ['min', 'max']) { o[k2][v.ua] = r3(o0[k2][v.ua] + du); o[k2][v.va] = r3(o0[k2][v.va] + dv); } } else { o.pos[v.ua] = r3(o0.pos[v.ua] + du); o.pos[v.va] = r3(o0.pos[v.va] + dv); } sync3D(o); }
+    redraw(); status(); return;
+  }
+  if (drag.kind === 'resize') {
+    const b0 = drag.box0, nb = { min: [...b0.min], max: [...b0.max] }, [i, j] = drag.hh;
+    const minSz = snapOn ? grid : 0.05;
+    const cu = snapv(wu), cv2 = snapv(wv);
+    if (i < 0) nb.min[v.ua] = Math.min(cu, b0.max[v.ua] - minSz); if (i > 0) nb.max[v.ua] = Math.max(cu, b0.min[v.ua] + minSz);
+    const vlo = v.vs > 0 ? j < 0 : j > 0, vhi = v.vs > 0 ? j > 0 : j < 0;
+    if (vlo) nb.min[v.va] = Math.min(cv2, b0.max[v.va] - minSz); if (vhi) nb.max[v.va] = Math.max(cv2, b0.min[v.va] + minSz);
+    if (drag.pend) { pending = nb; redraw(); status(); return; }
+    const map1 = (x, ax) => { const s0 = b0.max[ax] - b0.min[ax]; return s0 < 1e-9 ? x : r3(nb.min[ax] + (x - b0.min[ax]) / s0 * (nb.max[ax] - nb.min[ax])); };
+    for (const o0 of drag.objs0) { const o = byId(o0.id); for (const ax of [v.ua, v.va]) { if (isBrush(o)) { o.min[ax] = map1(o0.min[ax], ax); o.max[ax] = map1(o0.max[ax], ax); } else o.pos[ax] = map1(o0.pos[ax], ax); } sync3D(o); }
+    redraw(); status();
+  }
+});
+addEventListener('mouseup', () => {
+  if (!drag) return; const d = drag; drag = null;
+  if (d.kind === 'marquee') {
+    const v = d.view, [x0, y0] = d.s0, [x1, y1] = d.s1, rx = Math.min(x0, x1), ry = Math.min(y0, y1), rw = Math.abs(x1 - x0), rh = Math.abs(y1 - y0);
+    if (!d.add) sel.clear();
+    if (rw > 3 || rh > 3) for (const o of all()) { const [x, y, w, h] = rectOf(v, boxOf(o)); if (x >= rx && y >= ry && x + w <= rx + rw && y + h <= ry + rh) sel.add(o.id); }
+    afterSelect(); return;
+  }
+  if (d.kind === 'draw') { if (pending.max[d.view.ua] - pending.min[d.view.ua] < 1e-6 || pending.max[d.view.va] - pending.min[d.view.va] < 1e-6) pending = null; else msg('Drag the handles in any view to adjust, then press Enter to create the brush.'); redraw(); return; }
+  if ((d.kind === 'move' || d.kind === 'resize') && !d.pend) {
+    if (d.kind === 'move' && !d.moved) { undoStack.pop(); if (d.cycle && d.hits.length > 1 && sel.size === 1) { const nx = d.hits[(d.hits.indexOf(d.cur) + 1) % d.hits.length]; sel.clear(); sel.add(nx.id); afterSelect(); } return; }
+    refreshProps();
+  }
+});
+function clone(o) { return JSON.parse(JSON.stringify(o)); }
+function centerOfBox(b) { return [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2]; }
+function afterSelect() { refreshProps(); redraw(); status(); }
+function setActive(k) { activeView = k; document.querySelectorAll('.vp').forEach((el) => el.classList.toggle('active', el.dataset.v === k)); }
+
+// ---------------------------------------------------------------- editing commands
+function createPending() {
+  if (!pending) return; pushUndo();
+  const b = { id: nextId++, min: pending.min.map(r3), max: pending.max.map(r3), pat: curTex.pat, color: curTex.color };
+  map.brushes.push(b); lastBox = clone(pending); pending = null; sel.clear(); sel.add(b.id); sync3D(b); msg('Created brush #' + b.id + ' (' + curTex.name + ')'); afterSelect();
+}
+function placeEntity(p, cls = curEnt) {
+  pushUndo(); const e = { id: nextId++, cls, pos: p.map(r3), yaw: 0, kv: clone(ENT[cls].kv) };
+  if ('targetname' in e.kv && !e.kv.targetname && cls !== 'item_key') e.kv.targetname = cls.replace(/^(npc_|info_|item_|weapon_)/, '') + e.id;
+  map.entities.push(e); sel.clear(); sel.add(e.id); sync3D(e); msg('Placed ' + cls); afterSelect();
+}
+function deleteSel() { if (!sel.size) return; pushUndo(); for (const id of sel) remove3D(id); map.brushes = map.brushes.filter((o) => !sel.has(o.id)); map.entities = map.entities.filter((o) => !sel.has(o.id)); msg('Deleted ' + sel.size + ' object' + (sel.size > 1 ? 's' : '')); sel.clear(); afterSelect(); }
+function cloneSelection() { const os = selObjs().map(clone); sel.clear(); for (const o of os) { o.id = nextId++; (isBrush(o) ? map.brushes : map.entities).push(o); sel.add(o.id); sync3D(o); } msg('Cloned ' + os.length); }
+let clipboard = null;
+function copySel() { if (!sel.size) return; clipboard = selObjs().map(clone); msg('Copied ' + clipboard.length); }
+function pasteClip() {
+  if (!clipboard) return msg('Clipboard is empty'); pushUndo(); sel.clear(); const off = grid * 2;
+  for (const c of clipboard) { const o = clone(c); o.id = nextId++; if (isBrush(o)) { o.min[0] += off; o.max[0] += off; o.min[2] += off; o.max[2] += off; } else { o.pos[0] += off; o.pos[2] += off; } (isBrush(o) ? map.brushes : map.entities).push(o); sel.add(o.id); sync3D(o); }
+  clipboard = clipboard.map((c) => { const o = clone(c); if (isBrush(o)) { o.min[0] += off; o.max[0] += off; o.min[2] += off; o.max[2] += off; } else { o.pos[0] += off; o.pos[2] += off; } return o; });
+  msg('Pasted'); afterSelect();
+}
+function nudge(du, dv) {
+  const v = VIEWS[hoverView] || VIEWS[activeView] || VIEWS.top; if (!sel.size) return; pushUndo();
+  for (const o of selObjs()) { if (isBrush(o)) for (const k of ['min', 'max']) { o[k][v.ua] = r3(o[k][v.ua] + du * grid); o[k][v.va] = r3(o[k][v.va] + dv * grid * v.vs); } else { o.pos[v.ua] = r3(o.pos[v.ua] + du * grid); o.pos[v.va] = r3(o.pos[v.va] + dv * grid * v.vs); } sync3D(o); }
+  afterSelect();
+}
+function applyTex() { const bs = selObjs().filter(isBrush); if (!bs.length) return msg('Select brushes first, then apply a texture'); pushUndo(); for (const b of bs) { b.pat = curTex.pat; b.color = curTex.color; sync3D(b); } msg('Applied ' + curTex.name + ' to ' + bs.length + ' brush' + (bs.length > 1 ? 'es' : '')); afterSelect(); }
+function snapSel() { if (!sel.size) return; pushUndo(); for (const o of selObjs()) { if (isBrush(o)) { o.min = o.min.map((x) => Math.round(x / grid) * grid); o.max = o.max.map((x, i) => Math.max(o.min[i] + grid, Math.round(x / grid) * grid)); } else o.pos = o.pos.map((x) => Math.round(x / grid) * grid); sync3D(o); } msg('Snapped to the ' + grid + ' m grid'); afterSelect(); }
+function tieToEntity() {
+  const bs = selObjs().filter(isBrush); if (!bs.length) return msg('Select one or more brushes to tie to an entity');
+  dialog('Tie to entity', `<p class="help">Turn the selected brush${bs.length > 1 ? 'es' : ''} into a brush entity.</p><div class="field"><label for="tie-cls">Class</label><select id="tie-cls">${Object.keys(BRUSH_ENT).map((c) => `<option>${c}</option>`).join('')}</select></div><p class="help" id="tie-desc"></p><div class="row"><button class="btn" data-x>Cancel</button><button class="btn run" id="tie-ok">Tie</button></div>`);
+  const upd = () => { $('#tie-desc').textContent = BRUSH_ENT[$('#tie-cls').value].desc; }; $('#tie-cls').onchange = upd; upd();
+  $('#tie-ok').onclick = () => { const c = $('#tie-cls').value; pushUndo(); for (const b of bs) { b.cls = c; b.kv = clone(BRUSH_ENT[c].kv); sync3D(b); } closeDialog(); msg('Tied to ' + c); afterSelect(); };
+}
+function moveToWorld() { const bs = selObjs().filter((o) => isBrush(o) && o.cls); if (!bs.length) return msg('No brush entities selected'); pushUndo(); for (const b of bs) { delete b.cls; delete b.kv; sync3D(b); } msg('Moved to world'); afterSelect(); }
+function setTool(t) {
+  tool = t; if (t !== 'block') pending = null;
+  for (const n of ['select', 'block', 'entity']) $('#t-' + n).classList.toggle('on', n === t);
+  msg({ select: 'Selection tool: click to select, drag to move, drag handles to resize, Shift-drag to clone.', block: 'Block tool: drag a box in a 2D view, adjust the handles, then press Enter.', entity: 'Entity tool: click in a 2D view or on a surface in 3D to place a ' + curEnt + '.' }[t]); redraw();
+}
+function setGrid(g) { grid = Math.max(0.125, Math.min(16, g)); $('#gridlbl').textContent = 'Grid ' + grid + ' m'; need2D = true; }
+
+// ---------------------------------------------------------------- properties panel
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function kvTable(kv, prefix) {
+  return `<table class="kv">${Object.entries(kv).map(([k, v]) => `<tr><td>${esc(k)}</td><td><input data-kv="${esc(k)}" id="${prefix}-kv-${esc(k)}" value="${esc(v)}" aria-label="${esc(k)}"></td><td style="width:18px"><button data-kvdel="${esc(k)}" title="Remove key" aria-label="Remove ${esc(k)}">×</button></td></tr>`).join('')}
+  <tr><td><input id="${prefix}-newk" placeholder="new key" aria-label="New key"></td><td><input id="${prefix}-newv" placeholder="value" aria-label="New value"></td><td><button id="${prefix}-add" title="Add key" aria-label="Add key">+</button></td></tr></table>`;
+}
+function wireKv(root, obj, prefix) {
+  root.querySelectorAll('[data-kv]').forEach((inp) => inp.addEventListener('change', () => { pushUndo(); obj.kv[inp.dataset.kv] = inp.value; afterEdit(obj); }));
+  root.querySelectorAll('[data-kvdel]').forEach((b) => b.addEventListener('click', () => { pushUndo(); delete obj.kv[b.dataset.kvdel]; afterEdit(obj); refreshProps(); }));
+  const add = root.querySelector('#' + prefix + '-add'); if (add) add.addEventListener('click', () => { const k = root.querySelector('#' + prefix + '-newk').value.trim(); if (!k) return; pushUndo(); obj.kv = obj.kv || {}; obj.kv[k] = root.querySelector('#' + prefix + '-newv').value; afterEdit(obj); refreshProps(); });
+}
+function afterEdit(o) { if (o) sync3D(o); redraw(); status(); }
+function refreshProps() {
+  const P = $('#props'), os = selObjs();
+  if (!os.length) {
+    $('#props-title').textContent = 'Map properties';
+    P.innerHTML = `<div class="sectitle">worldspawn · ${esc(mapName)}</div>${kvTable(map.world, 'w')}
+      <p class="help">Nothing selected. <b>Click</b> an object in any view to select it, <b>drag</b> in empty space to box-select, <b>Ctrl+click</b> to add to the selection.</p>
+      <p class="help"><b>regulars</b> and <b>hitmen</b> set how many people live on the street and how many of them are hitmen.</p>`;
+    wireKv(P, { get kv() { return map.world; }, set kv(v) { map.world = v; } }, 'w'); return;
+  }
+  if (os.length > 1) {
+    const nb = os.filter(isBrush).length;
+    $('#props-title').textContent = 'Object properties';
+    P.innerHTML = `<div class="sectitle">${os.length} objects selected</div><p class="help">${nb} brush${nb !== 1 ? 'es' : ''}, ${os.length - nb} entit${os.length - nb !== 1 ? 'ies' : 'y'}. Drag to move them together, drag a handle to scale them, or click a texture and press <b>Apply</b>.</p>
+      <div class="row" style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn" id="p-apply">Apply ${esc(curTex.name)}</button><button class="btn" id="p-tie">Tie to entity</button><button class="btn" id="p-del">Delete</button></div>`;
+    $('#p-apply').onclick = applyTex; $('#p-tie').onclick = tieToEntity; $('#p-del').onclick = deleteSel; return;
+  }
+  const o = os[0]; $('#props-title').textContent = 'Object properties';
+  if (isBrush(o)) {
+    const cls = o.cls || 'worldspawn';
+    P.innerHTML = `<div class="sectitle">${esc(cls)} · brush #${o.id}</div>
+      <div class="field"><label>Texture</label><span class="mono" style="display:flex;gap:6px;align-items:center"><img src="${texCanvas(o.pat, o.color).toDataURL()}" width="20" height="20" alt="">${esc(texName(o.pat, o.color))}</span></div>
+      <div class="field"><label for="p-pat">Pattern</label><select id="p-pat">${Object.keys(TEX_SCALE).map((p) => `<option${p === o.pat ? ' selected' : ''}>${p}</option>`).join('')}</select></div>
+      <div class="field"><label for="p-col">Colour</label><input type="color" id="p-col" value="${esc(o.color)}"></div>
+      <div class="field"><label>Min x y z</label><div class="xyz">${o.min.map((v, i) => `<input id="p-min${i}" data-a="min" data-i="${i}" value="${v}" aria-label="min ${'xyz'[i]}">`).join('')}</div></div>
+      <div class="field"><label>Max x y z</label><div class="xyz">${o.max.map((v, i) => `<input id="p-max${i}" data-a="max" data-i="${i}" value="${v}" aria-label="max ${'xyz'[i]}">`).join('')}</div></div>
+      <div class="field"><label>Size</label><span class="mono">${r3(o.max[0] - o.min[0])} × ${r3(o.max[1] - o.min[1])} × ${r3(o.max[2] - o.min[2])} m</span></div>
+      ${o.cls ? `<div class="sectitle">keys</div>${kvTable(o.kv || {}, 'b')}<p class="help">${esc(BRUSH_ENT[o.cls]?.desc || '')}</p><button class="btn" id="p-world">Move to world (Ctrl+W)</button>` : `<button class="btn" id="p-tie">Tie to entity (Ctrl+T)</button><p class="help">A world brush is solid and drawn with its texture. Tie it to an entity to make a locked door, a walk-through decoration or an objective trigger.</p>`}`;
+    $('#p-pat').onchange = (e) => { pushUndo(); o.pat = e.target.value; afterEdit(o); refreshProps(); };
+    $('#p-col').onchange = (e) => { pushUndo(); o.color = e.target.value; afterEdit(o); refreshProps(); };
+    P.querySelectorAll('.xyz input').forEach((inp) => inp.addEventListener('change', () => { const v = parseFloat(inp.value); if (!isFinite(v)) return refreshProps(); pushUndo(); o[inp.dataset.a][+inp.dataset.i] = r3(v); const i = +inp.dataset.i; if (o.max[i] < o.min[i]) [o.min[i], o.max[i]] = [o.max[i], o.min[i]]; afterEdit(o); refreshProps(); }));
+    if (o.cls) { wireKv(P, o, 'b'); $('#p-world').onclick = moveToWorld; } else $('#p-tie').onclick = tieToEntity;
+    return;
+  }
+  const c = ENT[o.cls] || { desc: '' };
+  P.innerHTML = `<div class="sectitle">${esc(o.cls)} · entity #${o.id}</div>
+    <div class="field"><label for="p-cls">Class</label><select id="p-cls">${Object.keys(ENT).map((k) => `<option${k === o.cls ? ' selected' : ''}>${k}</option>`).join('')}</select></div>
+    <div class="field"><label>Origin</label><div class="xyz">${o.pos.map((v, i) => `<input id="p-pos${i}" data-i="${i}" value="${v}" aria-label="${'xyz'[i]}">`).join('')}</div></div>
+    <div class="field"><label for="p-yaw">Angle (°)</label><input id="p-yaw" value="${Math.round(o.yaw * 180 / Math.PI)}"></div>
+    <div class="sectitle">keys</div>${kvTable(o.kv, 'e')}
+    <p class="help">${esc(c.desc)}</p>
+    ${o.kv.target !== undefined ? `<p class="help">The dashed yellow lines in the 2D views show each target chain.</p>` : ''}`;
+  $('#p-cls').onchange = (e) => { pushUndo(); o.cls = e.target.value; o.kv = Object.assign(clone(ENT[o.cls].kv), o.kv); afterEdit(o); refreshProps(); };
+  P.querySelectorAll('.xyz input').forEach((inp) => inp.addEventListener('change', () => { const v = parseFloat(inp.value); if (!isFinite(v)) return refreshProps(); pushUndo(); o.pos[+inp.dataset.i] = r3(v); afterEdit(o); }));
+  $('#p-yaw').onchange = (e) => { const v = parseFloat(e.target.value); if (!isFinite(v)) return; pushUndo(); o.yaw = r3(v * Math.PI / 180); afterEdit(o); };
+  wireKv(P, o, 'e');
+}
+
+// ---------------------------------------------------------------- texture browser
+function buildTexBrowser() {
+  const f = $('#texfilter').value.trim().toLowerCase(); const G = $('#texgrid'); G.innerHTML = '';
+  for (const t of TEXTURES) {
+    if (f && !t.name.includes(f)) continue;
+    const b = document.createElement('button'); b.className = 'sw' + (t === curTex ? ' cur' : ''); b.title = t.name + ' (double-click to apply)';
+    b.innerHTML = `<img alt="" src="${texCanvas(t.pat, t.color).toDataURL()}"><span>${t.name.split('/')[1]}</span>`;
+    b.onclick = () => { curTex = t; updateCurTex(); buildTexBrowser(); };
+    b.ondblclick = () => { curTex = t; updateCurTex(); applyTex(); };
+    G.appendChild(b);
+  }
+}
+function updateCurTex() { $('#curtex').src = texCanvas(curTex.pat, curTex.color).toDataURL(); $('#curtexname').textContent = curTex.name; if (sel.size > 1) refreshProps(); }
+$('#texfilter').addEventListener('input', buildTexBrowser);
+
+// ---------------------------------------------------------------- 3D view
+const c3d = $('#c3d');
+const renderer = new THREE.WebGLRenderer({ canvas: c3d, antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x15121c);
+const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 900);
+const hemi = new THREE.HemisphereLight(0xdcd6ff, 0x3a3048, 1.6); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffffff, 1.1); sun.position.set(30, 60, 20); scene.add(sun);
+const lightGroup = new THREE.Group(); scene.add(lightGroup);
+const objRoot = new THREE.Group(); scene.add(objRoot);
+const linkLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffd23c, transparent: true, opacity: 0.6 })); scene.add(linkLines);
+const cam = { pos: new THREE.Vector3(0, 30, 40), yaw: 0, pitch: -0.6 };
+const meshes = new Map();
+const edgeMat = new THREE.LineBasicMaterial({ color: 0x0b0710, transparent: true, opacity: 0.55 });
+const selEdgeMat = new THREE.LineBasicMaterial({ color: 0xff3b30 });
+function boxGeo(min, max, scale) {
+  const g = new THREE.BoxGeometry(max[0] - min[0], max[1] - min[1], max[2] - min[2]); g.translate((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
+  const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
+  for (let i = 0; i < p.count; i++) { const nx = Math.abs(n.getX(i)), ny = Math.abs(n.getY(i)); const x = p.getX(i), y = p.getY(i), z = p.getZ(i); if (ny > 0.5) uv.setXY(i, x / scale, z / scale); else if (nx > 0.5) uv.setXY(i, z / scale, y / scale); else uv.setXY(i, x / scale, y / scale); }
+  uv.needsUpdate = true; return g;
+}
+function sync3D(o) {
+  remove3D(o.id); if (!map.brushes.includes(o) && !map.entities.includes(o)) return;
+  const s = sel.has(o.id); let m;
+  if (isBrush(o)) {
+    const trig = o.cls === 'trigger_objective';
+    const mat = trig ? new THREE.MeshBasicMaterial({ color: 0xa0ff4f, transparent: true, opacity: 0.18, depthWrite: false }) : new THREE.MeshLambertMaterial({ map: texFor(o.pat || 'plain', o.color || '#888888'), transparent: o.cls === 'func_illusionary', opacity: o.cls === 'func_illusionary' ? 0.75 : 1 });
+    if (s && !trig) mat.emissive = new THREE.Color(0x5a0a06);
+    m = new THREE.Mesh(boxGeo(o.min, o.max, TEX_SCALE[o.pat] || 4), mat);
+    const eg = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), s ? selEdgeMat : (o.cls ? new THREE.LineBasicMaterial({ color: BRUSH_ENT[o.cls]?.color || '#fff' }) : edgeMat)); m.add(eg);
+  } else {
+    const c = ENT[o.cls] || { color: '#fff', w: 0.5, h: 0.5 }; const b = boxOf(o);
+    m = new THREE.Mesh(boxGeo(b.min, b.max, 1), new THREE.MeshLambertMaterial({ color: s ? 0xff3b30 : c.color, emissive: new THREE.Color(c.color).multiplyScalar(0.25) }));
+    if (o.cls.startsWith('npc_') || o.cls === 'info_player_start') { const nose = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, c.w * 0.6), m.material); nose.position.set(o.pos[0] + Math.sin(o.yaw) * c.w * 0.6, o.pos[1] + c.h * 0.8, o.pos[2] + Math.cos(o.yaw) * c.w * 0.6); nose.rotation.y = o.yaw; m.add(nose); }
+    m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), s ? selEdgeMat : edgeMat));
+  }
+  m.userData.id = o.id; m.userData.sel = s; objRoot.add(m); meshes.set(o.id, m); need3D = true; linksDirty = true;
+}
+function remove3D(id) { const m = meshes.get(id); if (!m) return; objRoot.remove(m); m.traverse((x) => { x.geometry?.dispose(); }); meshes.delete(id); need3D = true; linksDirty = true; }
+let linksDirty = true;
+function rebuildLinks() {
+  const named = {}; for (const e of map.entities) if (e.kv.targetname) named[e.kv.targetname] = e;
+  const pts = []; for (const e of map.entities) { const t = e.kv.target && named[e.kv.target]; if (t && t !== e) { pts.push(...centerOfEnt(e), ...centerOfEnt(t)); } }
+  linkLines.geometry.dispose(); linkLines.geometry = new THREE.BufferGeometry(); linkLines.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); linksDirty = false;
+}
+function rebuildLights() {
+  lightGroup.clear(); if (!lightPreview) { hemi.intensity = 1.6; sun.intensity = 1.1; scene.background.set(0x15121c); scene.fog = null; return; }
+  hemi.intensity = 0.55; sun.intensity = 0.15; scene.background.set(map.world.fog || '#2b1a44'); scene.fog = new THREE.Fog(map.world.fog || '#2b1a44', 40, 220);
+  for (const e of map.entities) if (e.cls === 'light') { const L = new THREE.PointLight(e.kv.color || '#ffb060', (+e.kv.brightness || 40) * 1.2, +e.kv.range || 20, 1.6); L.position.set(...e.pos); lightGroup.add(L); }
+}
+function rebuild3D() { for (const id of [...meshes.keys()]) remove3D(id); for (const o of all()) sync3D(o); rebuildLights(); }
+let need3D = true;
+function resize3D() { const r = c3d.parentElement.getBoundingClientRect(); renderer.setSize(Math.max(1, r.width), Math.max(1, r.height), false); camera.aspect = Math.max(1, r.width) / Math.max(1, r.height); camera.updateProjectionMatrix(); need3D = true; }
+function placeCam() { camera.position.copy(cam.pos); const d = new THREE.Vector3(Math.sin(cam.yaw) * Math.cos(cam.pitch), Math.sin(cam.pitch), -Math.cos(cam.yaw) * Math.cos(cam.pitch)); camera.lookAt(cam.pos.clone().add(d)); }
+// 3D input: right-drag or Z to mouselook, WASD while hovering, wheel to dolly, click to select
+let look3d = false, mlook = false, hover3d = false; const keys = {};
+const vp3 = document.querySelector('.vp[data-v="3d"]');
+vp3.addEventListener('mouseenter', () => { hover3d = true; }); vp3.addEventListener('mouseleave', () => { hover3d = false; });
+c3d.addEventListener('contextmenu', (e) => e.preventDefault());
+c3d.addEventListener('mousedown', (e) => {
+  setActive('3d'); closeMenus();
+  if (e.button === 2) { look3d = true; return; }
+  if (e.button !== 0 || mlook) return;
+  const r = c3d.getBoundingClientRect(), ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), camera);
+  const hit = ray.intersectObjects(objRoot.children, false).find((h) => h.object.userData.id);
+  if (tool === 'entity') { if (hit) placeEntity([snapv(hit.point.x), r3(hit.face.normal.y > 0.5 ? hit.point.y : snapv(hit.point.y)), snapv(hit.point.z)]); return; }
+  if (!hit) { if (!e.ctrlKey) { sel.clear(); afterSelect(); } return; }
+  const id = hit.object.userData.id; if (e.ctrlKey) { sel.has(id) ? sel.delete(id) : sel.add(id); } else { sel.clear(); sel.add(id); }
+  afterSelect();
+});
+addEventListener('mouseup', (e) => { if (e.button === 2) look3d = false; });
+addEventListener('mousemove', (e) => { if (look3d || mlook) { cam.yaw += e.movementX * 0.004; cam.pitch = Math.max(-1.5, Math.min(1.5, cam.pitch - e.movementY * 0.004)); need3D = true; } });
+c3d.addEventListener('wheel', (e) => { e.preventDefault(); const d = new THREE.Vector3(); camera.getWorldDirection(d); cam.pos.addScaledVector(d, e.deltaY < 0 ? 4 : -4); need3D = true; }, { passive: false });
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement !== c3d) mlook = false; });
+function move3D(dt) {
+  if (!(hover3d || mlook || look3d)) return; const sp = (keys.ShiftLeft || keys.ShiftRight ? 40 : 14) * dt;
+  const f = new THREE.Vector3(Math.sin(cam.yaw) * Math.cos(cam.pitch), Math.sin(cam.pitch), -Math.cos(cam.yaw) * Math.cos(cam.pitch)), rt = new THREE.Vector3(Math.cos(cam.yaw), 0, Math.sin(cam.yaw));
+  let m = false; if (keys.KeyW) { cam.pos.addScaledVector(f, sp); m = true; } if (keys.KeyS) { cam.pos.addScaledVector(f, -sp); m = true; } if (keys.KeyD) { cam.pos.addScaledVector(rt, sp); m = true; } if (keys.KeyA) { cam.pos.addScaledVector(rt, -sp); m = true; }
+  if (keys.KeyQ) { cam.pos.y += sp; m = true; } if (keys.KeyE && !keys.ShiftLeft) { cam.pos.y -= sp; m = true; }
+  if (m) need3D = true;
+}
+
+// ---------------------------------------------------------------- run map (walk the level)
+let running = false; const RUN = { r: null, scene: null, cam: null, p: new THREE.Vector3(), vy: 0, ground: true, yaw: 0, pitch: 0, solids: [], keyHeld: {}, doors: [], items: [], triggers: [], toastT: 0, seenTrig: new Set() };
+function runMap() {
+  if (running) return; const start = map.entities.find((e) => e.cls === 'info_player_start'); if (!start) return msg('Place an info_player_start first (Entity tool).');
+  running = true; $('#run').hidden = false; $('#run-map').textContent = mapName + ' · ' + map.brushes.length + ' brushes';
+  if (!RUN.r) { RUN.r = new THREE.WebGLRenderer({ canvas: $('#crun'), antialias: true }); RUN.r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); RUN.cam = new THREE.PerspectiveCamera(72, 1, 0.05, 900); }
+  const S = new THREE.Scene(); RUN.scene = S; const fogc = map.world.fog || '#2b1a44'; S.background = new THREE.Color(fogc); S.fog = new THREE.Fog(fogc, 45, 230);
+  S.add(new THREE.HemisphereLight(0xbfb4ff, 0x2a2036, 0.9)); const d = new THREE.DirectionalLight(0xffe0c0, 0.35); d.position.set(30, 60, 10); S.add(d);
+  for (const e of map.entities) if (e.cls === 'light') { const L = new THREE.PointLight(e.kv.color || '#ffb060', (+e.kv.brightness || 40) * 1.4, +e.kv.range || 20, 1.6); L.position.set(...e.pos); S.add(L); }
+  RUN.solids = []; RUN.doors = []; RUN.items = []; RUN.triggers = []; RUN.seenTrig = new Set(); RUN.keyHeld = {};
+  for (const b of map.brushes) {
+    if (b.cls === 'trigger_objective') { RUN.triggers.push(b); continue; }
+    const m = new THREE.Mesh(boxGeo(b.min, b.max, TEX_SCALE[b.pat] || 4), new THREE.MeshLambertMaterial({ map: texFor(b.pat || 'plain', b.color || '#888888') })); m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), edgeMat)); S.add(m);
+    if (b.cls === 'func_illusionary') continue; const s = { min: b.min, max: b.max, b, mesh: m }; RUN.solids.push(s); if (b.cls === 'func_door_locked') RUN.doors.push(s);
+  }
+  for (const e of map.entities) {
+    const c = ENT[e.cls]; if (!c || ['path_corner', 'info_sniper_spot', 'info_regular_spot', 'light', 'info_player_start'].includes(e.cls)) continue;
+    const b = boxOf(e); const m = new THREE.Mesh(boxGeo(b.min, b.max, 1), new THREE.MeshLambertMaterial({ color: c.color, emissive: new THREE.Color(c.color).multiplyScalar(0.3) })); m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), edgeMat)); S.add(m);
+    if (e.cls.startsWith('item_') || e.cls.startsWith('weapon_')) RUN.items.push({ e, m });
+  }
+  RUN.p.set(start.pos[0], start.pos[1] + 0.02, start.pos[2]); RUN.vy = 0; RUN.ground = false; RUN.yaw = Math.PI - start.yaw; RUN.pitch = 0;
+  const keyEnt = map.entities.find((e) => e.cls === 'item_key'); $('#run-obj').textContent = keyEnt ? 'Find the ' + (keyEnt.kv.targetname || 'key') : 'Walk the map';
+  resizeRun(); toast('Click to look around. Esc returns to the editor.');
+}
+function resizeRun() { if (!RUN.r) return; RUN.r.setSize(innerWidth, innerHeight, false); RUN.cam.aspect = innerWidth / innerHeight; RUN.cam.updateProjectionMatrix(); }
+function stopRun() { running = false; $('#run').hidden = true; if (document.pointerLockElement) document.exitPointerLock(); for (const k in keys) keys[k] = false; msg('Back in the editor'); }
+$('#crun').addEventListener('click', () => { try { const p = $('#crun').requestPointerLock(); if (p && p.catch) p.catch(() => toast('Mouse lock is blocked here: hold the right button and drag to look.')); } catch (e) { toast('Mouse lock is blocked here: hold the right button and drag to look.'); } });
+let runDragLook = false; $('#crun').addEventListener('mousedown', (e) => { if (e.button === 2) runDragLook = true; }); addEventListener('mouseup', (e) => { if (e.button === 2) runDragLook = false; }); $('#crun').addEventListener('contextmenu', (e) => e.preventDefault());
+addEventListener('mousemove', (e) => { if (!running) return; if (document.pointerLockElement === $('#crun') || runDragLook) { RUN.yaw += e.movementX * 0.0025; RUN.pitch = Math.max(-1.45, Math.min(1.45, RUN.pitch - e.movementY * 0.0025)); } });
+function toast(t) { const el = $('#run-toast'); el.textContent = t; el.classList.add('on'); clearTimeout(RUN.toastT); RUN.toastT = setTimeout(() => el.classList.remove('on'), 2800); }
+const PR = 0.32, PH = 1.75, STEP = 0.55;
+function overlapsXZ(p, s) { return p.x + PR > s.min[0] && p.x - PR < s.max[0] && p.z + PR > s.min[2] && p.z - PR < s.max[2]; }
+function overlapsY(y, s) { return y < s.max[1] - 1e-3 && y + PH > s.min[1] + 1e-3; }
+function moveAxis(ax, delta) {
+  const p = RUN.p; p[ax] += delta; if (!delta) return;
+  for (const s of RUN.solids) {
+    if (!overlapsXZ(p, s) || !overlapsY(p.y, s)) continue;
+    if (RUN.ground && s.max[1] - p.y <= STEP && !RUN.solids.some((o) => o !== s && overlapsXZ(p, o) && overlapsY(s.max[1], o))) { p.y = s.max[1]; continue; }
+    const i = ax === 'x' ? 0 : 2; p[ax] = delta > 0 ? s.min[i] - PR - 1e-4 : s.max[i] + PR + 1e-4;
+  }
+}
+function stepRun(dt) {
+  const p = RUN.p, sp = (keys.ShiftLeft || keys.ShiftRight ? 8.5 : 5.2);
+  const f = new THREE.Vector3(Math.sin(RUN.yaw), 0, -Math.cos(RUN.yaw)), rt = new THREE.Vector3(Math.cos(RUN.yaw), 0, Math.sin(RUN.yaw));
+  const w = new THREE.Vector3(); if (keys.KeyW) w.add(f); if (keys.KeyS) w.sub(f); if (keys.KeyD) w.add(rt); if (keys.KeyA) w.sub(rt); if (w.lengthSq()) w.normalize().multiplyScalar(sp * dt);
+  moveAxis('x', w.x); moveAxis('z', w.z);
+  if (keys.Space && RUN.ground) { RUN.vy = 6.2; RUN.ground = false; }
+  RUN.vy -= 18 * dt; const ny = p.y + RUN.vy * dt; let landed = false;
+  if (RUN.vy <= 0) { let top = -1e9; for (const s of RUN.solids) if (overlapsXZ(p, s) && s.max[1] <= p.y + 0.05 && s.max[1] > top) top = s.max[1]; if (ny <= top) { p.y = top; RUN.vy = 0; landed = true; } else if (RUN.ground && p.y - top < 0.35 && p.y - top > 0) { p.y = top; RUN.vy = 0; landed = true; } else p.y = ny; }
+  else { p.y = ny; for (const s of RUN.solids) if (overlapsXZ(p, s) && overlapsY(p.y, s) && s.min[1] >= p.y) { p.y = s.min[1] - PH; RUN.vy = 0; } }
+  RUN.ground = landed;
+  if (p.y < -40) { const st = map.entities.find((e) => e.cls === 'info_player_start'); p.set(st.pos[0], st.pos[1] + 0.02, st.pos[2]); RUN.vy = 0; toast('You fell out of the map. Back to the start.'); }
+  // pickups, doors, triggers
+  for (const it of RUN.items) { if (!it.m.visible) continue; it.m.rotation.y += dt * 1.5; const ip = it.e.pos; if (Math.hypot(ip[0] - p.x, ip[2] - p.z) < 1.1 && Math.abs(ip[1] - p.y) < 1.5) { it.m.visible = false; if (it.e.cls === 'item_key') { RUN.keyHeld[it.e.kv.targetname || 'key'] = true; toast('Picked up ' + (it.e.kv.targetname || 'a key')); $('#run-obj').textContent = 'Open the locked door'; } else toast('Picked up ' + it.e.cls.replace(/^(weapon_|item_)/, '')); } }
+  for (const d of RUN.doors) { if (!RUN.solids.includes(d)) continue; const near = p.x + 1.2 > d.min[0] && p.x - 1.2 < d.max[0] && p.z + 1.2 > d.min[2] && p.z - 1.2 < d.max[2] && p.y < d.max[1]; if (!near) continue; const k = (d.b.kv || {}).key; if (RUN.keyHeld[k]) { RUN.solids.splice(RUN.solids.indexOf(d), 1); d.mesh.visible = false; toast('The door opens.'); $('#run-obj').textContent = 'Keep going'; } else if (!d.warned || performance.now() - d.warned > 4000) { d.warned = performance.now(); toast((d.b.kv || {}).message || 'Locked.'); } }
+  for (const t of RUN.triggers) { const inside = p.x > t.min[0] && p.x < t.max[0] && p.z > t.min[2] && p.z < t.max[2] && p.y + 1 > t.min[1] && p.y < t.max[1]; if (inside && !RUN.seenTrig.has(t.id)) { RUN.seenTrig.add(t.id); toast((t.kv || {}).message || 'Objective'); } if (!inside) RUN.seenTrig.delete(t.id); }
+  RUN.cam.position.set(p.x, p.y + 1.62, p.z); RUN.cam.rotation.set(RUN.pitch, -RUN.yaw, 0, 'YXZ');
+  $('#run-pos').textContent = `x ${p.x.toFixed(1)}  y ${p.y.toFixed(1)}  z ${p.z.toFixed(1)}`;
+  RUN.r.render(RUN.scene, RUN.cam);
+}
+
+// ---------------------------------------------------------------- save / load
+const LS = "regulars-mapper:";
+function lsGet(k) { try { return localStorage.getItem(LS + k); } catch (e) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(LS + k, v); return true; } catch (e) { return false; } }
+function mapJSON() { return JSON.stringify({ format: 'regulars-map', version: 1, name: mapName, world: map.world, brushes: map.brushes, entities: map.entities }); }
+let autoT = 0; function queueAutosave() { clearTimeout(autoT); autoT = setTimeout(() => { lsSet('autosave', mapJSON()); }, 800); }
+let dbP = null; const getDb = () => (dbP ||= (window.claude?.use ? window.claude.use('db') : Promise.resolve(null)));
+const slug = (s) => (s || 'untitled').toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || 'untitled';
+async function saveMap(name = mapName) {
+  mapName = slug(name); map.name = mapName; const json = mapJSON();
+  lsSet('map:' + mapName, json); lsSet('autosave', json);
+  let where = 'this browser'; const db = await getDb();
+  if (db) { try { await db.collection('maps').doc(mapName).set({ name: mapName, updated: new Date().toISOString(), brushes: map.brushes.length, entities: map.entities.length, json }); where = 'your saved maps'; } catch (e) { where = 'this browser (cloud save failed: ' + (e.code || e.message) + ')'; } }
+  dirty = false; msg('Saved ' + mapName + ' to ' + where);
+}
+async function openDialog() {
+  const local = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith(LS + 'map:')) local.push(k.slice((LS + 'map:').length)); } } catch (e) { }
+  dialog('Open map', `<div class="sectitle">Saved maps</div><div class="maplist" id="ml-cloud"><p class="help">Looking for saved maps…</p></div>
+    <div class="sectitle">In this browser</div><div class="maplist">${local.length ? local.map((n) => `<button data-local="${esc(n)}"><span>${esc(n)}</span><small>browser</small></button>`).join('') : '<p class="help">None yet.</p>'}</div>
+    <div class="sectitle">From the game</div><div class="maplist"><button data-sample><span>gaifong</span><small>Gai Fong Street and the Yee Kee godowns, as shipped</small></button></div>
+    <div class="row"><button class="btn" id="ml-import">Import .json file…</button><button class="btn" data-x>Close</button></div>`);
+  $('#ml-import').onclick = () => { closeDialog(); $('#fileinput').click(); };
+  $('#mbody').querySelectorAll('[data-local]').forEach((b) => b.onclick = () => { try { loadMap(JSON.parse(lsGet('map:' + b.dataset.local)), b.dataset.local); closeDialog(); msg('Opened ' + b.dataset.local); } catch (e) { msg('That map could not be read'); } });
+  $('#mbody').querySelector('[data-sample]').onclick = () => { loadMap(SAMPLE, 'gaifong'); closeDialog(); msg('Opened the Gai Fong map from the game'); };
+  const db = await getDb(); const el = $('#ml-cloud'); if (!el) return;
+  if (!db) { el.innerHTML = '<p class="help">Saved maps are not available in this view. Maps still save in this browser.</p>'; return; }
+  try {
+    const snap = await db.collection('maps').orderBy('updated', 'desc').limit(100).get();
+    el.innerHTML = snap.empty ? '<p class="help">No saved maps yet. File → Save puts the current map here.</p>' : snap.docs.map((d) => { const x = d.data(); return `<button data-cloud="${esc(d.id)}"><span>${esc(x.name || d.id)}</span><small>${esc((x.updated || '').slice(0, 16).replace('T', ' '))} · ${x.brushes ?? '?'} brushes</small></button>`; }).join('');
+    el.querySelectorAll('[data-cloud]').forEach((b) => b.onclick = async () => { const d = await db.collection('maps').doc(b.dataset.cloud).get(); if (!d.exists) return msg('That map is gone'); loadMap(JSON.parse(d.data().json), b.dataset.cloud); closeDialog(); msg('Opened ' + b.dataset.cloud); });
+  } catch (e) { el.innerHTML = `<p class="help">Couldn't list saved maps (${esc(e.code || e.message)}).</p>`; }
+}
+function saveAsDialog() {
+  dialog('Save map as', `<div class="field"><label for="sa-name">Map name</label><input id="sa-name" value="${esc(mapName)}"></div><p class="help">Letters, numbers, - and _. Saving under an existing name replaces that map.</p><div class="row"><button class="btn" data-x>Cancel</button><button class="btn run" id="sa-ok">Save</button></div>`);
+  const go = () => { saveMap($('#sa-name').value); closeDialog(); }; $('#sa-ok').onclick = go; $('#sa-name').onkeydown = (e) => { if (e.key === 'Enter') go(); }; setTimeout(() => $('#sa-name').select(), 0);
+}
+async function exportFile() {
+  const dl = window.claude?.use ? await window.claude.use('downloads') : null;
+  if (!dl) return copyJsonDialog('Downloads are not available in this view. Copy the map JSON instead:');
+  try { await dl.save({ filename: mapName + '.map.json', data: mapJSON() }); msg('Exported ' + mapName + '.map.json'); } catch (e) { if (e.code === 'declined') msg('Export cancelled'); else copyJsonDialog('The file could not be saved (' + (e.code || e.message) + '). Copy the map JSON instead:'); }
+}
+function copyJsonDialog(lead = 'The whole map as JSON:') {
+  dialog('Map JSON', `<p class="help">${esc(lead)}</p><textarea id="mj" readonly>${esc(mapJSON())}</textarea><div class="row"><button class="btn" id="mj-copy">Copy</button><button class="btn" data-x>Close</button></div>`);
+  $('#mj-copy').onclick = () => { const t = $('#mj'); navigator.clipboard?.writeText(t.value).then(() => msg('Copied map JSON'), () => { t.select(); msg('Press Ctrl+C to copy'); }) ?? (t.select(), msg('Press Ctrl+C to copy')); };
+}
+$('#fileinput').addEventListener('change', (e) => { const f = e.target.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { try { const m = JSON.parse(rd.result); if (!m.brushes) throw 0; loadMap(m, slug(m.name || f.name.replace(/\.map\.json$|\.json$/, ''))); msg('Imported ' + f.name); } catch (err) { msg('That file is not a Regulars map'); } }; rd.readAsText(f); e.target.value = ''; });
+function newMap() {
+  dialog('New map', `<p class="help">Start an empty map with a floor and a player start? Unsaved changes to <b>${esc(mapName)}</b> will be lost (they stay in Undo until you close the page).</p><div class="row"><button class="btn" data-x>Cancel</button><button class="btn run" id="nm-ok">New map</button></div>`);
+  $('#nm-ok').onclick = () => { loadMap({ name: 'untitled', world: { title: 'Untitled', regulars: '6', hitmen: '1', fog: '#2b1a44' }, brushes: [{ id: 1, min: [-32, -0.25, -32], max: [32, 0, 32], pat: 'concrete', color: '#5b5862' }], entities: [{ id: 2, cls: 'info_player_start', pos: [0, 0, 8], yaw: Math.PI, kv: {} }, { id: 3, cls: 'light', pos: [0, 8, 0], yaw: 0, kv: { color: '#ffd8a0', brightness: '60', range: '40' } }] }, 'untitled'); closeDialog(); msg('New map. Draw brushes with the Block tool (Shift+B).'); };
+}
+
+// ---------------------------------------------------------------- dialogs + menus
+function dialog(title, html) { $('#mtitle').textContent = title; $('#mbody').innerHTML = html; $('#modal').hidden = false; $('#mbody').querySelectorAll('[data-x]').forEach((b) => b.onclick = closeDialog); }
+function closeDialog() { $('#modal').hidden = true; }
+$('#mclose').onclick = closeDialog; $('#modal').addEventListener('mousedown', (e) => { if (e.target.id === 'modal') closeDialog(); });
+function closeMenus() { document.querySelectorAll('.menu.open').forEach((m) => m.classList.remove('open')); }
+document.querySelectorAll('.menu>button').forEach((b) => { b.addEventListener('click', (e) => { const m = b.parentElement, was = m.classList.contains('open'); closeMenus(); if (!was) m.classList.add('open'); e.stopPropagation(); }); b.addEventListener('mouseenter', () => { if (document.querySelector('.menu.open') && !b.parentElement.classList.contains('open')) { closeMenus(); b.parentElement.classList.add('open'); } }); });
+addEventListener('click', (e) => { if (!e.target.closest('.menu')) closeMenus(); });
+const CMD = {
+  new: newMap, open: openDialog, save: () => saveMap(), saveas: saveAsDialog, export: exportFile, import: () => $('#fileinput').click(), copyjson: () => copyJsonDialog(),
+  undo, redo, copy: copySel, paste: pasteClip, delete: deleteSel, selall: () => { for (const o of all()) sel.add(o.id); afterSelect(); }, selnone: () => { sel.clear(); pending = null; rebuildSel3D(); afterSelect(); },
+  snap: () => { snapOn = !snapOn; $('#b-snap').classList.toggle('on', snapOn); msg(snapOn ? 'Snap to grid on' : 'Snap to grid off'); }, gridless: () => setGrid(grid / 2), gridmore: () => setGrid(grid * 2), snapsel: snapSel,
+  tie: tieToEntity, world: moveToWorld, mapprops: () => { sel.clear(); rebuildSel3D(); afterSelect(); },
+  center: () => { const b = selBox(); if (!b) return msg('Select something to center on'); for (const v of Object.values(VIEWS)) centerOn(v, b, 2.4); const c = centerOfBox(b); cam.pos.set(c[0], c[1] + 6, c[2] + 12); cam.yaw = 0; cam.pitch = -0.4; need2D = need3D = true; },
+  maximize: () => { const vs = $('#views'); const on = !vs.classList.contains('max'); vs.classList.toggle('max', on); document.querySelectorAll('.vp').forEach((el) => el.classList.toggle('big', on && el.dataset.v === activeView)); layout(); },
+  labels: () => { labelsOn = !labelsOn; need2D = true; }, lighting: () => { lightPreview = !lightPreview; rebuildLights(); need3D = true; msg(lightPreview ? 'Lighting preview on: the 3D view uses the map\'s light entities' : 'Lighting preview off'); },
+  't-select': () => setTool('select'), 't-block': () => setTool('block'), 't-entity': () => setTool('entity'), applytex: applyTex, run: runMap,
+  keys: () => dialog('Keyboard and mouse', `<div class="keys">
+    <kbd>Shift+S / B / E</kbd><span>Selection, Block, Entity tool</span>
+    <kbd>Click · Ctrl+click</kbd><span>Select · add or remove from the selection</span>
+    <kbd>Click again</kbd><span>Cycle through objects under the cursor</span>
+    <kbd>Drag empty space</kbd><span>Box-select (whole objects inside the box)</span>
+    <kbd>Drag · Shift+drag</kbd><span>Move · clone and move</span>
+    <kbd>Drag a white handle</kbd><span>Resize (scales a group)</span>
+    <kbd>Enter · Esc</kbd><span>Create the block · cancel or deselect</span>
+    <kbd>Arrow keys</kbd><span>Nudge the selection one grid step in the view under the mouse</span>
+    <kbd>[ · ]</kbd><span>Smaller · larger grid</span>
+    <kbd>Shift+W</kbd><span>Snap to grid on or off</span>
+    <kbd>Middle or right drag · Space+drag</kbd><span>Pan a 2D view</span>
+    <kbd>Wheel</kbd><span>Zoom a 2D view at the cursor · dolly the 3D camera</span>
+    <kbd>3D: right drag · Z</kbd><span>Look around · toggle mouse look</span>
+    <kbd>3D: W A S D · Q / E</kbd><span>Fly · up and down (Shift is faster)</span>
+    <kbd>Shift+T</kbd><span>Apply the current texture (or double-click a texture)</span>
+    <kbd>Ctrl+T · Ctrl+W</kbd><span>Tie brushes to an entity · move back to world</span>
+    <kbd>Ctrl+C · Ctrl+V · Del</kbd><span>Copy · paste · delete</span>
+    <kbd>Ctrl+Z · Ctrl+Y</kbd><span>Undo · redo</span>
+    <kbd>Ctrl+E · Ctrl+B</kbd><span>Center views on selection · snap selection to grid</span>
+    <kbd>Shift+Z</kbd><span>Maximize the active view</span>
+    <kbd>Ctrl+S · Ctrl+O</kbd><span>Save · open</span>
+    <kbd>F9</kbd><span>Run map</span></div><div class="row"><button class="btn" data-x>Close</button></div>`),
+  about: () => dialog('About the map format', `<p class="help">Maps are made of <b>brushes</b> (axis-aligned boxes with a texture) and <b>entities</b> (points with a class and keys), like a Quake .map. Sizes are in metres; y is up and north is −z, the same as the game.</p>
+    <p class="help">Brush entities: <b>func_door_locked</b> opens for the item_key named in its key, <b>func_illusionary</b> is walk-through, <b>trigger_objective</b> shows a message.</p>
+    <p class="help">Patrols use <b>path_corner</b> chains: an npc's target names the first corner, each corner's target names the next.</p>
+    <p class="help">Maps saved with File → Save go to your saved maps, where Claude can read them and load them into The Regulars. Export writes a <b>.map.json</b> file.</p><div class="row"><button class="btn" data-x>Close</button></div>`),
+};
+document.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', () => { closeMenus(); CMD[b.dataset.cmd](); }));
+for (const t of ['select', 'block', 'entity']) $('#t-' + t).onclick = () => setTool(t);
+$('#b-gridless').onclick = CMD.gridless; $('#b-gridmore').onclick = CMD.gridmore; $('#b-snap').onclick = CMD.snap; $('#b-apply').onclick = applyTex; $('#b-undo').onclick = undo; $('#b-redo').onclick = redo; $('#b-run').onclick = runMap;
+$('#entclass').innerHTML = Object.keys(ENT).map((k) => `<option${k === curEnt ? ' selected' : ''}>${k}</option>`).join('');
+$('#entclass').onchange = (e) => { curEnt = e.target.value; setTool('entity'); };
+function rebuildSel3D() { need3D = true; }
+
+// ---------------------------------------------------------------- keyboard
+addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (running) { if (e.code === 'Escape' && !document.pointerLockElement) stopRun(); if (e.code === 'Space') e.preventDefault(); return; }
+  if (!$('#modal').hidden) { if (e.code === 'Escape') closeDialog(); return; }
+  if (e.target.matches('input,select,textarea')) return;
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (e.code === 'Space') { spaceHeld = true; e.preventDefault(); }
+  if (ctrl) {
+    const k = e.key.toLowerCase(); const map2 = { z: e.shiftKey ? redo : undo, y: redo, c: copySel, v: pasteClip, a: CMD.selall, s: () => saveMap(), o: openDialog, t: tieToEntity, w: moveToWorld, e: CMD.center, b: snapSel };
+    if (map2[k]) { e.preventDefault(); map2[k](); } return;
+  }
+  const flying = hover3d || mlook || look3d;
+  if (flying && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE'].includes(e.code)) return;
+  if (e.shiftKey) { const m = { KeyS: 't-select', KeyB: 't-block', KeyE: 't-entity', KeyT: 'applytex', KeyW: 'snap', KeyZ: 'maximize' }; if (m[e.code]) { e.preventDefault(); CMD[m[e.code]](); return; } }
+  if (e.code === 'F9') { e.preventDefault(); runMap(); }
+  if (e.code === 'Enter') createPending();
+  if (e.code === 'Escape') { if (pending) { pending = null; redraw(); } else { sel.clear(); rebuildSel3D(); afterSelect(); } }
+  if (e.code === 'Delete' || e.code === 'Backspace') { e.preventDefault(); deleteSel(); }
+  if (e.code === 'BracketLeft') setGrid(grid / 2); if (e.code === 'BracketRight') setGrid(grid * 2);
+  if (e.code === 'KeyZ' && !e.shiftKey && (hover3d || mlook)) { if (mlook) document.exitPointerLock(); else { try { const p = c3d.requestPointerLock(); mlook = true; if (p && p.catch) p.catch(() => { mlook = false; msg('Mouse look is blocked here: hold the right button in the 3D view and drag.'); }); } catch (er) { mlook = false; } } }
+  if (!hover3d && !mlook) { const ar = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.code]; if (ar) { e.preventDefault(); nudge(ar[0], ar[1]); } }
+});
+addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'Space') spaceHeld = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; spaceHeld = false; look3d = false; });
+addEventListener('beforeunload', () => { lsSet('autosave', mapJSON()); });
+
+function layout() { resize2D(); resize3D(); }
+new ResizeObserver(layout).observe($('#views'));
+addEventListener('resize', () => { layout(); resizeRun(); });
+
+// ---------------------------------------------------------------- loop
+let last = performance.now(), lastSelKey = '';
+function frame(now) {
+  requestAnimationFrame(frame); const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (running) { stepRun(dt); return; }
+  const sk = [...sel].sort().join(','); if (sk !== lastSelKey) { lastSelKey = sk; for (const o of all()) { const m = meshes.get(o.id); if (!m || m.userData.sel !== sel.has(o.id)) sync3D(o); } }
+  move3D(dt);
+  if (need2D) { need2D = false; for (const v of Object.values(VIEWS)) if (v.w > 2 && v.h > 2 && getComputedStyle(v.el).display !== 'none') draw2D(v); }
+  if (need3D) { need3D = false; if (linksDirty) rebuildLinks(); placeCam(); renderer.render(scene, camera); }
+}
+
+// ---------------------------------------------------------------- boot
+setActive('top'); buildTexBrowser(); updateCurTex(); layout();
+let boot = SAMPLE, bootName = 'gaifong'; const auto = lsGet('autosave'); if (auto) { try { const m = JSON.parse(auto); if (m.brushes) { boot = m; bootName = m.name || 'autosave'; } } catch (e) { } }
+loadMap(boot, bootName); setTool('select');
+msg(auto ? 'Restored your last session (' + bootName + '). File → Open has the original Gai Fong map.' : 'Gai Fong Street, loaded from the game. Press F9 to walk it.');
+requestAnimationFrame(frame);
+window.__hammer = { map: () => map, sel: () => [...sel], setTool, VIEWS, runMap, stopRun, keys, RUN, createPending, get pending() { return pending; }, set pending(v) { pending = v; }, placeEntity, CMD, cam };
+</script>
